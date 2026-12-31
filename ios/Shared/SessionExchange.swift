@@ -16,7 +16,7 @@ struct SessionEnvelope: Codable, Equatable, Sendable, Identifiable {
     let version: Int
     let id: UUID
     let createdAt: Date
-    let expiresAt: Date
+    var expiresAt: Date
     var updatedAt: Date
     var phase: SessionPhase
     var command: SessionCommand?
@@ -47,7 +47,10 @@ enum SessionExchangeError: LocalizedError {
 /// The app and extension must use this API rather than writing the JSON directly.
 final class SessionExchangeStore: @unchecked Sendable {
     static let appGroupIdentifier = "group.org.example.whisplet.ios"
+    /// The longest recording the keyboard may ask for, and how long finished words wait for Insert.
     static let sessionLifetime: TimeInterval = 10 * 60
+    /// The app stops a recording at its limit. This much later, nobody did.
+    static let recordingGrace: TimeInterval = 30
     private let directory: URL
     private var file: URL { directory.appendingPathComponent("session-v1.json") }
     private var availabilityFile: URL { directory.appendingPathComponent("availability.json") }
@@ -102,12 +105,13 @@ final class SessionExchangeStore: @unchecked Sendable {
         try locked { try read(now: now) }
     }
 
+    /// A recording started inside the app has no time limit.
     @discardableResult
-    func requestStart(now: Date = Date()) throws -> SessionEnvelope {
+    func requestStart(inApp: Bool = false, now: Date = Date()) throws -> SessionEnvelope {
         try locked {
             if let old = try read(now: now), !old.phase.isTerminal { throw SessionExchangeError.busy }
             let session = SessionEnvelope(version: 1, id: UUID(), createdAt: now,
-                expiresAt: now.addingTimeInterval(Self.sessionLifetime), updatedAt: now,
+                expiresAt: inApp ? .distantFuture : now.addingTimeInterval(Self.sessionLifetime), updatedAt: now,
                 phase: .requested, command: .start)
             try write(session)
             return session
@@ -138,6 +142,8 @@ final class SessionExchangeStore: @unchecked Sendable {
                 || ([.requested, .recording, .processing].contains(session.phase) && phase == .failed)
             guard valid else { throw SessionExchangeError.invalidTransition }
             session.phase = phase
+            // The limit counts from the microphone, not from the request.
+            if phase == .recording { session.expiresAt = max(session.expiresAt, now.addingTimeInterval(Self.sessionLifetime)) }
             session.command = nil
             session.message = message
             if phase == .failed { session.resultText = nil }
@@ -182,6 +188,8 @@ final class SessionExchangeStore: @unchecked Sendable {
             guard var session = try read(now: now), session.id == id,
                   session.phase != .expired else { throw SessionExchangeError.staleSession }
             try body(&session)
+            // Words already spoken wait their full time, however long the recording was.
+            if [.processing, .ready, .claimed].contains(session.phase) { session.expiresAt = now.addingTimeInterval(Self.sessionLifetime) }
             session.updatedAt = now
             try write(session)
         }
@@ -193,9 +201,8 @@ final class SessionExchangeStore: @unchecked Sendable {
         guard data.count <= 300_000,
               var session = try? JSONDecoder().decode(SessionEnvelope.self, from: data),
               session.version == 1, session.expiresAt > session.createdAt,
-              session.expiresAt.timeIntervalSince(session.createdAt) <= Self.sessionLifetime,
               session.createdAt <= now.addingTimeInterval(30) else { throw SessionExchangeError.invalidFile }
-        if now >= session.expiresAt, session.phase != .expired {
+        if now >= session.expiresAt.addingTimeInterval(session.phase == .recording ? Self.recordingGrace : 0), session.phase != .expired {
             session.phase = .expired
             session.command = nil
             session.resultText = nil

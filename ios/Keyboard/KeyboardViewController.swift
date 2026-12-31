@@ -130,11 +130,7 @@ final class KeyboardViewController: UIInputViewController {
         showCase()
     }
 
-    /// Finished speech goes in as it is. Typing must not correct it afterwards.
-    private func insertDictation(_ text: String) {
-        textDocumentProxy.insertText(text)
-        typing.reset()
-    }
+    private func insertDictation(_ text: String) { typing.insertDictation(text, into: textDocumentProxy) }
 
     private func typeKey(_ value: String) {
         typing.insert(value, into: textDocumentProxy)
@@ -143,7 +139,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func typeLetter(_ letter: String) {
-        typing.insert(uppercase ? letter.uppercased() : letter, into: textDocumentProxy)
+        typing.insert(uppercase ? letter.uppercased() : letter, into: textDocumentProxy, automaticCapital: uppercase && shift == .automatic)
         guard shift != .locked else { return }
         shift = .automatic
         // The host may not report the new letter yet. `textDidChange` settles it.
@@ -232,7 +228,8 @@ final class KeyboardViewController: UIInputViewController {
 
         detailLabel.font = .preferredFont(forTextStyle: .caption1)
         detailLabel.adjustsFontForContentSizeCategory = true
-        detailLabel.textColor = .secondaryLabel
+        // The system's secondary color is too faint on a light keyboard.
+        detailLabel.textColor = UIColor { $0.userInterfaceStyle == .dark ? .secondaryLabel : UIColor(red: 104/255, green: 101/255, blue: 106/255, alpha: 1) }
         detailLabel.numberOfLines = 3
         detailLabel.textAlignment = .center
         detailLabel.isHidden = true
@@ -415,6 +412,8 @@ final class KeyboardViewController: UIInputViewController {
             return
         }
         let detail: String
+        // Set when the time limit ended the recording.
+        let ending = session?.message.map { $0 + " " } ?? ""
         switch session?.phase {
         case .requested where session?.isStaleRequest() == true:
             detail = "That request timed out. Tap the microphone to start again."
@@ -427,9 +426,9 @@ final class KeyboardViewController: UIInputViewController {
         case .processing where processingIsSlow:
             detail = "This is taking a while. Open Whisplet to finish, then come back and tap Insert."
         case .processing:
-            detail = "Your words are being processed privately on your iPhone."
+            detail = ending + "Your words are being processed privately on your iPhone."
         case .ready:
-            detail = "Check that this is the field you want, then tap Insert."
+            detail = ending + (ending.isEmpty ? "" : "Your words are ready here. ") + "Check that this is the field you want, then tap Insert."
         case .claimed:
             detail = "Insertion may have happened. Review your field; open Whisplet to recover text without automatic retry."
         case .inserted:
@@ -437,7 +436,7 @@ final class KeyboardViewController: UIInputViewController {
         case .failed:
             detail = session?.message ?? "Open Whisplet to review the error, or start again."
         case .expired:
-            detail = "Start a new recording. Expired text cannot be inserted."
+            detail = "That dictation timed out. Open Whisplet to find your words."
         case .cancelled, nil:
             detail = "Tap Start, then follow the swipe-back instruction in Whisplet."
         }
@@ -446,8 +445,9 @@ final class KeyboardViewController: UIInputViewController {
         // iOS may accept the link and still not open the app, so do not wait on it silently.
         else if let session, Date().timeIntervalSince(session.createdAt) > 4 { openingMessage = openByHand }
         // Say it once as it happens. An old expired session is just an idle keyboard.
-        let justExpired = session.map { $0.phase == .expired && heldSpeech && Date().timeIntervalSince($0.expiresAt) < 8 } ?? false
-        let needsDetail = openingMessage != nil || listeningLost || staleRequest || processingIsSlow || justExpired || [.failed, .claimed].contains(session?.phase ?? .cancelled)
+        let justExpired = session.map { $0.phase == .expired && heldSpeech && Date().timeIntervalSince($0.updatedAt) < 8 } ?? false
+        let endedByLimit = !ending.isEmpty && [.processing, .ready].contains(session?.phase)
+        let needsDetail = openingMessage != nil || endedByLimit || listeningLost || staleRequest || processingIsSlow || justExpired || [.failed, .claimed].contains(session?.phase ?? .cancelled)
         detailLabel.isHidden = !needsDetail
         detailLabel.text = openingMessage ?? detail
     }

@@ -18,6 +18,8 @@ extension InlineSpeech: InlineTranscriber {}
 final class InlineDictation {
     static let meetingMessage = "A meeting is being recorded. Stop it in Whisplet before dictating."
     private(set) var state = InlineDictationState()
+    /// What a closed keyboard still has to say. iOS may bring the keyboard back as a new controller in this process.
+    private static var parked: InlineDictationState?
     private weak var view: UIView?
     /// Nil whenever the app should handle dictation instead.
     private let makeSpeech: () -> InlineTranscriber?
@@ -27,7 +29,7 @@ final class InlineDictation {
     /// Whisplet is recording a meeting or has one paused. Opening a microphone here would end it.
     private let meetingActive: () -> Bool
     private var visible = false
-    private var microphone: WebMicrophone?
+    private(set) var microphone: WebMicrophone?
     private var speech: InlineTranscriber?
     private var preparing: Task<Void, Error>?
     private var transcribing: Task<Void, Never>?
@@ -48,6 +50,7 @@ final class InlineDictation {
 
     func show() {
         visible = true
+        unpark()
         state.show()
         if state.message == Self.meetingMessage { state.reset() }
         warm()
@@ -57,9 +60,25 @@ final class InlineDictation {
     func hide() {
         visible = false
         state.hide()
-        if state.isCapturing { fail("Dictation stopped because the keyboard closed. Tap the microphone to start again.") }
-        else if let microphone, state.phase == .processing { transcribe(from: microphone) }
+        if state.isCapturing, !state.finish(explicit: false, now: Date()) {
+            fail("Dictation stopped because the keyboard closed. Tap the microphone to start again.")
+        }
+        // Words already spoken wait for Insert.
+        if let microphone, state.phase == .processing { transcribe(from: microphone) }
         else if !state.isBusy { close() }
+        if state.phase == .ready { park() }
+    }
+
+    private func park() {
+        guard !visible else { return }
+        Self.parked = state
+        state.reset()
+    }
+
+    private func unpark() {
+        guard visible, !state.isBusy, let parked = Self.parked else { return }
+        Self.parked = nil
+        state = parked
     }
 
     /// Loads speech and the silent page for the next tap. Never opens the microphone.
@@ -135,6 +154,7 @@ final class InlineDictation {
 
     /// Runs while the keyboard is visible. If it stops, the page misses its heartbeat and closes the microphone.
     func tick(appActive: Bool) {
+        unpark() // A closed keyboard may finish its words after this one appeared.
         fieldChanged()
         let meeting = meetingActive()
         if !meeting, state.message == Self.meetingMessage { state.reset() }
@@ -149,7 +169,7 @@ final class InlineDictation {
         }
     }
 
-    private func receive(_ event: WebMicrophone.Event, from source: WebMicrophone) {
+    func receive(_ event: WebMicrophone.Event, from source: WebMicrophone) {
         guard source === microphone else { return }
         switch event {
         case .audio(let data):
@@ -187,15 +207,15 @@ final class InlineDictation {
         source.close()
         microphone = nil
         let audio = state.takeAudio(), generation = state.generation
-        transcribing = Task { [weak self] in
+        transcribing = Task { // Holds on to this object, so the words outlive a closed keyboard's controller.
             do {
                 try await preparing.value
                 let text = try await speech.transcribe(audio)
-                self?.completed(text, generation: generation)
+                completed(text, generation: generation)
             } catch InlineSpeechError.noSpeech {
-                self?.completed("", generation: generation)
+                completed("", generation: generation)
             } catch {
-                guard let self, generation == state.generation else { return }
+                guard generation == state.generation else { return }
                 fail("Those words could not be transcribed. Tap the microphone to use Whisplet instead.", useApp: true)
             }
         }
@@ -205,7 +225,9 @@ final class InlineDictation {
         guard generation == state.generation else { return }
         state.complete(text, generation: generation, now: Date())
         close()
-        if visible { deliver(tapped: false) } else { changed() }
+        if visible { return deliver(tapped: false) }
+        park()
+        changed()
     }
 
     private func deliver(tapped: Bool) {
@@ -217,6 +239,7 @@ final class InlineDictation {
     private func fail(_ message: String, useApp: Bool = false) {
         close()
         state.fail(message, useApp: useApp)
+        park()
         warm()
         changed()
     }

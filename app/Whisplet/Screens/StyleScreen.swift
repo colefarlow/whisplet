@@ -10,7 +10,7 @@ struct StyleScreen: View {
         VStack(alignment: .leading, spacing: 24) {
             PageHeader(
                 title: "Style",
-                intro: "How Whisplet cleans up what you said, depending on where it is going. These settings only apply while cleanup is switched on, which it is not by default.")
+                intro: "How Whisplet cleans up what you said, depending on where it is going. These settings apply while Clean up speech is on in Settings. If Match the app\u{2019}s style is off, Everything else is used in every app.")
 
             WhispletTabs(tabs: StyleProfile.Category.allCases.map { ($0, $0.title) },
                          selection: $category)
@@ -41,20 +41,18 @@ struct StyleScreen: View {
                 state.store.updateStyle(updated)
             }
 
-            // What the model does with filler and spoken corrections is not a
-            // setting: it does both, unreliably, and no switch changes that.
-            // Saying so is more use than a toggle that does nothing.
+            // Not settings, so they are stated rather than shown as switches.
             MistCard(radius: 18, padding: 22) {
                 VStack(alignment: .leading, spacing: 10) {
                     MonoLabel(text: "What cleanup always does")
-                    Text("It tries to drop filler words and to honour spoken corrections such as \u{201C}nine, no, ten\u{201D}. Neither is a setting, and neither is reliable: the same model has been seen changing a time, dropping a sentence and getting a name wrong. Read what it produces before you rely on it.")
+                    Text("It removes hesitation and repeated starts, and keeps your wording, names and numbers. It follows a few clear spoken corrections, such as \u{201C}at 9 no 10\u{201D}, and leaves unclear ones as you said them.")
                         .wUI(13.5).foregroundStyle(W.slate)
                         .frame(maxWidth: 620, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
-            Text("Cleanup is experimental. The installed model has been seen changing a time, dropping sentences and getting a name wrong, and it still fails the \u{201C}nine, no, ten\u{201D} correction. Whisplet does not paper over that with find-and-replace. The raw transcript is always kept, and cleanup is off unless you turn it on.")
+            Text("The original transcript is always available. Speech recognition can still mishear a name or number, so check anything important.")
                 .wUI(13).foregroundStyle(W.smoke)
                 .frame(maxWidth: 620, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
@@ -104,6 +102,7 @@ struct StyleScreen: View {
                             }
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected == option.0 ? .isSelected : [])
                 }
             }
         }

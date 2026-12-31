@@ -7,11 +7,25 @@ struct CleanupConstraint {
     private struct Word {
         var text: String
         var range: NSRange
+        /// Source spacing and punctuation directly before this token.
+        var before = ""
+    }
+    /// What must separate two kept tokens. Exact spacing is copied from the source.
+    /// Otherwise the model may punctuate, and `text` is the source punctuation
+    /// attached to the next token, such as the point in ".5".
+    private struct Gap {
+        var text = ""
+        var exact = false
+        /// Attached to what precedes it, so the token cannot be recapitalized.
+        var attaches: Bool { exact ? text.last?.isWhitespace != true : !text.isEmpty }
     }
     private static let tokenPattern = #"`[^`\n]*`|[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}|(?:https?://|www\.)[^\s]+|[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*\.[a-z]{2,}|"[^"\n]*"|“[^”\n]*”|'[^'\n]+'|[+$£€−-]?\p{N}+(?:[.,:/-]\p{N}+)*(?:[%\p{L}]+)?|[\p{L}\p{N}_]+(?:['’–-][\p{L}\p{N}_]+)*|[^\s.,!?;:]"#
     private static let hesitation: Set<String> = ["um", "uh", "umm", "uhh", "erm"]
     private static let starts: Set<String> = ["i", "i'm", "i’m", "i've", "i’ve", "it", "we", "you", "he", "she", "they", "a", "let's", "let’s"]
+    /// Words that can open a sentence without changing how a repeat after them reads.
+    private static let connectives: Set<String> = ["and", "but", "so", "then", "well", "okay", "ok", "yeah", "yes", "no", "oh", "actually", "anyway"]
     private static let literalCues: Set<String> = ["word", "words", "say", "said", "spell", "spelled", "called", "term"]
+    private let gaps: [Gap]
     let words: [String]
     let grammar: String
 
@@ -24,18 +38,25 @@ struct CleanupConstraint {
         for (tokenIndex, token) in tokens.enumerated() {
             let gap = ns.substring(with: NSRange(location: previousEnd, length: token.range.location - previousEnd))
             if gap.contains(where: { ".!?\n".contains($0) }) { sentenceWords = [] }
+            var token = token
+            token.before = gap
             let lower = token.text.lowercased()
             let literal = sentenceWords.suffix(4).contains(where: Self.literalCues.contains)
             previousEnd = NSMaxRange(token.range)
             sentenceWords.append(lower)
             let meaningfulUh = lower == "uh" && tokenIndex + 1 < tokens.count
                 && ["oh", "huh"].contains(tokens[tokenIndex + 1].text.lowercased())
-            if Self.hesitation.contains(lower), !literal, !meaningfulUh { continue }
+            // "UH" and "ERM" are names, and "r/um" is one term. Hesitations stand alone.
+            let isName = token.text != lower && token.text == token.text.uppercased()
+            let attached = (tokenIndex > 0 && gap.isEmpty)
+                || (tokenIndex + 1 < tokens.count && tokens[tokenIndex + 1].range.location == previousEnd)
+            if Self.hesitation.contains(lower), !literal, !meaningfulUh, !isName, !attached { continue }
             kept.append(token)
         }
 
         // Adjacent repeated starts only. Preserve emphasis ("very very"),
         // grammatical repetition ("had had", "that that"), and sentence breaks.
+        // Keep any repeat that also reads as two clauses ("whatever it is it is").
         var index = 0
         while index < kept.count {
             var removed = false
@@ -45,7 +66,7 @@ struct CleanupConstraint {
                    kept[index].text.lowercased() == kept[index + 2].text.lowercased() {
                     let start = NSMaxRange(kept[index].range)
                     let span = ns.substring(with: NSRange(location: start, length: kept[index + 2].range.location - start))
-                    if !span.contains(where: { ".!?\n".contains($0) }) {
+                    if !span.contains(where: { ".!?\n".contains($0) }), Self.isStutter(kept, at: index, length: 1, second: index + 2, in: ns) {
                         kept.removeSubrange(index..<(index + 2))
                         continue
                     }
@@ -56,7 +77,8 @@ struct CleanupConstraint {
                     let start = NSMaxRange(kept[index].range)
                     let end = kept[index + length * 2 - 1].range.location
                     let span = ns.substring(with: NSRange(location: start, length: max(0, end - start)))
-                    if first == second, !span.contains(where: { ".!?\n".contains($0) }) {
+                    if first == second, !span.contains(where: { ".!?\n".contains($0) }),
+                       Self.isStutter(kept, at: index, length: length, second: index + length, in: ns) {
                         kept.removeSubrange(index..<(index + length))
                         removed = true
                         break
@@ -67,16 +89,20 @@ struct CleanupConstraint {
         }
         words = kept.map(\.text)
         var terminals: [String] = []
+        var gaps: [Gap] = []
         for (index, token) in kept.enumerated() {
-            if index > 0 {
-                let previous = kept[index - 1]
-                let gap = ns.substring(with: NSRange(location: NSMaxRange(previous.range), length: token.range.location - NSMaxRange(previous.range)))
-                if gap.contains("?") { terminals.append(Self.literal("? ")) }
-                else if gap.contains("!") { terminals.append(Self.literal("! ")) }
-                else { terminals.append("separator") }
+            let start = index == 0 ? 0 : NSMaxRange(kept[index - 1].range)
+            let span = ns.substring(with: NSRange(location: start, length: token.range.location - start))
+            let gap = index == 0 ? Gap(text: Self.attachedMark((span == token.before ? " " : "") + token.before)) : Self.gap(span, before: token, after: kept[index - 1])
+            gaps.append(gap)
+            if index > 0, !gap.exact {
+                let marks = span.dropLast(gap.text.count)
+                terminals.append(marks.contains("?") ? Self.literal("? ") : marks.contains("!") ? Self.literal("! ") : "separator")
             }
-            terminals.append("(" + Self.forms(token.text).map(Self.literal).joined(separator: " | ") + ")")
+            if !gap.text.isEmpty { terminals.append(Self.literal(gap.text)) }
+            terminals.append("(" + Self.forms(token.text, after: gap).map(Self.literal).joined(separator: " | ") + ")")
         }
+        self.gaps = gaps
         let tail = source.trimmingCharacters(in: .whitespacesAndNewlines)
         let ending = tail.hasSuffix("?") ? Self.literal("?") : tail.hasSuffix("!") ? Self.literal("!") : "ending"
         grammar = words.isEmpty ? "root ::= \"\"" : "root ::= " + terminals.joined(separator: " ") + " " + ending
@@ -85,12 +111,69 @@ struct CleanupConstraint {
 
     /// Defend against a server ignoring the grammar as well as truncation.
     func accepts(_ output: String) -> Bool {
-        let result = Self.tokens(output).map(\.text)
-        return result.count == words.count && zip(words, result).allSatisfy { Self.forms($0).contains($1) }
+        let result = Self.tokens(output)
+        guard result.count == words.count else { return false }
+        let ns = output as NSString
+        var end = 0
+        for (index, token) in result.enumerated() {
+            let gap = gaps[index]
+            let actual = ns.substring(with: NSRange(location: end, length: token.range.location - end))
+            end = NSMaxRange(token.range)
+            let kept = gap.exact ? actual == gap.text
+                : Self.attachedMark((index == 0 ? " " : "") + actual) == gap.text
+                    && (index == 0 || actual.contains(where: \.isWhitespace))
+            guard kept, Self.forms(words[index], after: gap).contains(token.text) else { return false }
+        }
+        return true
     }
 
-    private static func forms(_ word: String) -> [String] {
-        guard let first = word.first, first.isLowercase,
+    /// Whether the repeat starting at `second` can only be a restart. "It", "you" and
+    /// phrases also end one clause and open the next, so they need a sentence start.
+    private static func isStutter(_ kept: [Word], at index: Int, length: Int, second: Int, in source: NSString) -> Bool {
+        func opensSentence(_ position: Int) -> Bool {
+            guard position > 0 else { return true }
+            let start = NSMaxRange(kept[position - 1].range)
+            return source.substring(with: NSRange(location: start, length: kept[position].range.location - start))
+                .contains(where: { ".!?\n".contains($0) })
+        }
+        var start = index
+        while !opensSentence(start), connectives.contains(kept[start - 1].text.lowercased()) { start -= 1 }
+        let opening = opensSentence(start)
+        let word = kept[index].text, repeated = kept[second]
+        let comma = repeated.before.contains(",")
+        // "A/A/B" repeats a label, not a phrase.
+        guard kept[(index + 1)...(second + length - 1)].allSatisfy({ !$0.before.isEmpty }) else { return false }
+        if length > 1 || ["it", "you"].contains(word.lowercased()) { return opening }
+        if word.lowercased() == "a" { return repeated.text == "a" && (word == "a" || (opening && !comma)) }
+        // A lone "I" after a capitalized word can be a numeral ("World War I, I read").
+        if word == "I", !opening, kept[index - 1].text.first?.isUppercase == true { return !comma && opensSentence(index - 1) }
+        return true
+    }
+
+    private static func gap(_ span: String, before token: Word, after previous: Word) -> Gap {
+        if span == token.before {
+            let spacing = span.filter(\.isWhitespace)
+            // "that.So" is a missed sentence space. "v1.2", "AT&T" and "a.m" are one term.
+            let missedSpace = !span.isEmpty && previous.text.last?.isLowercase == true
+                && span.allSatisfy { ".!?".contains($0) }
+                && token.text.range(of: #"^\p{Lu}\p{Ll}"#, options: .regularExpression) != nil
+            return spacing == " " || missedSpace ? Gap(text: attachedMark(span)) : Gap(text: span, exact: true)
+        }
+        // Words were removed in between. Keep the line break they sat beside.
+        let mark = attachedMark(token.before)
+        guard span.contains("\n") else { return Gap(text: mark) }
+        let lead = span.prefix { ".,!?;:".contains($0) }
+        return Gap(text: lead + (span.contains("\n\n") ? "\n\n" : "\n") + mark, exact: true)
+    }
+
+    /// Punctuation written against the following token, as in " .5".
+    private static func attachedMark(_ gap: String) -> String {
+        guard let space = gap.lastIndex(where: \.isWhitespace) else { return "" }
+        return String(gap[gap.index(after: space)...])
+    }
+
+    private static func forms(_ word: String, after gap: Gap) -> [String] {
+        guard !gap.attaches, let first = word.first, first.isLowercase,
               word.range(of: #"^[\p{L}]+(?:['’][\p{L}]+)*$"#, options: .regularExpression) != nil
         else { return [word] }
         return [word, String(first).uppercased() + word.dropFirst()]

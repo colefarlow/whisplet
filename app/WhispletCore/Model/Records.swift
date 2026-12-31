@@ -31,6 +31,9 @@ struct DictationRecord: Codable, Identifiable, Equatable {
     var snippetUsesApplied: [UUID: Int] = [:]
     var reviewWarnings: [String]?
     var recoveredPassages: [RecoveredPassage]?
+    /// When Whisplet found this recording without an entry. Its audio is kept
+    /// for the full retention period from here, not from when it was made.
+    var recoveredAt: Date?
 
     /// `pastePosted` is deliberately not called "inserted": Whisplet posted a
     /// paste to a revalidated target, which is not the same as proof the text

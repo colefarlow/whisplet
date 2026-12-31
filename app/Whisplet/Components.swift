@@ -162,7 +162,7 @@ struct NotBuiltNotice: View {
 
 // MARK: - Controls
 
-/// 46×27 track, 21px knob, 150ms ease, `accent` when on and `line` when off.
+/// 46×27 track, 21px knob, 150ms ease, `accent` when on and `switchOff` when off.
 struct WhispletToggleStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         Button {
@@ -171,7 +171,7 @@ struct WhispletToggleStyle: ToggleStyle {
             HStack(spacing: 14) {
                 configuration.label
                 Capsule()
-                    .fill(configuration.isOn ? W.accent : W.line)
+                    .fill(configuration.isOn ? W.accent : W.switchOff)
                     .frame(width: 46, height: 27)
                     .overlay(alignment: configuration.isOn ? .trailing : .leading) {
                         Circle()
@@ -292,6 +292,7 @@ struct WhispletTabs<Tab: Hashable>: View {
                         }
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(selection == item.tab ? .isSelected : [])
             }
             Spacer(minLength: 0)
         }

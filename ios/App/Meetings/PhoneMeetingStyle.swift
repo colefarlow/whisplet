@@ -7,7 +7,7 @@ enum PhoneMeetingInk {
     static let card = color(0xFFFFFF, 0x1E1C1A)
     static let sunk = color(0xEAE9E2, 0x2B2825)
     static let ink = color(0x302F30, 0xF3F0EA)
-    static let slate = color(0x777478, 0xA9A49C)
+    static let slate = color(0x68656A, 0xA9A49C)
     static let record = color(0xC93A2B, 0xE8604F)
     /// Behind white text and glyphs, in both themes.
     static let recordFill = color(0xC93A2B, 0xC93A2B)

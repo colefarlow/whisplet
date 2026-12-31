@@ -3,6 +3,8 @@ import Foundation
 protocol MeetingCapturing: AnyObject {
     var onFailure: ((String) -> Void)? { get set }
     var duration: Double { get }
+    /// Why capture ended on its own, from the moment it does. Nil while it is healthy.
+    var failure: String? { get }
     func start(mode: MeetingMode, directory: URL, deviceID: String?) async throws
     func pause()
     func resume()

@@ -41,7 +41,7 @@ struct BrandedToolbar: ViewModifier {
         content.toolbar {
             if model.keyboardSessionActive {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { Task { await model.cancel() } } label: { Label("End session", systemImage: "mic.slash") }
+                    Button { Task { await model.endSession() } } label: { Label("End session", systemImage: "mic.slash") }
                 }
             }
             ToolbarItem(placement: .topBarTrailing) { NavigationLink { SettingsView(model: model) } label: { Label("Settings", systemImage: "gearshape") } }
@@ -126,7 +126,7 @@ struct HomeView: View {
     private var menu: some View {
         Menu {
             Button { destination = .dictate } label: { Label(dictateTitle, systemImage: model.modelsReady ? "mic.fill" : "arrow.down.circle") }
-            if model.keyboardSessionActive { Button { Task { await model.cancel() } } label: { Label("End session", systemImage: "mic.slash") } }
+            if model.keyboardSessionActive { Button { Task { await model.endSession() } } label: { Label("End session", systemImage: "mic.slash") } }
             Divider()
             Button { searching = true } label: { Label("Search dictations", systemImage: "magnifyingglass") }.disabled(model.history.isEmpty)
             Button { destination = .style } label: { Label("Style", systemImage: "textformat") }

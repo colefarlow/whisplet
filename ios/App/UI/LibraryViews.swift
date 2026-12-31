@@ -30,7 +30,7 @@ private struct TermEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Word or name") { TextField("e.g. Whisplet", text: $term.term).textInputAutocapitalization(.words).autocorrectionDisabled(); TextField("Sounds like (optional)", text: $term.soundsLike).autocorrectionDisabled() }
+                Section(header: formNote("Word or name")) { TextField("e.g. Whisplet", text: $term.term).textInputAutocapitalization(.words).autocorrectionDisabled(); TextField("Sounds like (optional)", text: $term.soundsLike).autocorrectionDisabled() }
                 if duplicate { Text("This word is already in your dictionary.").foregroundStyle(.red) }
                 if model.dictionary.contains(where: { $0.id == term.id }) { Button("Delete word", role: .destructive) { model.deleteTerm(term.id); dismiss() } }
             }.navigationTitle("Dictionary word").navigationBarTitleDisplayMode(.inline).toolbar {
@@ -70,8 +70,8 @@ private struct SnippetEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Say this") { TextField("Trigger phrase", text: $snippet.trigger).textInputAutocapitalization(.never).autocorrectionDisabled() }
-                Section("Insert this") { TextEditor(text: $snippet.text).frame(minHeight: 160).accessibilityLabel("Snippet text") }
+                Section(header: formNote("Say this")) { TextField("Trigger phrase", text: $snippet.trigger).textInputAutocapitalization(.never).autocorrectionDisabled() }
+                Section(header: formNote("Insert this")) { TextEditor(text: $snippet.text).frame(minHeight: 160).accessibilityLabel("Snippet text") }
                 if duplicate { Text("Choose a different trigger. This one is already in use.").foregroundStyle(.red) }
                 if model.snippets.contains(where: { $0.id == snippet.id }) { Button("Delete snippet", role: .destructive) { model.deleteSnippet(snippet.id); dismiss() } }
             }.navigationTitle("Snippet").navigationBarTitleDisplayMode(.inline).toolbar {

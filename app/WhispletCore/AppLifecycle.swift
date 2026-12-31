@@ -20,8 +20,8 @@ struct ShutdownSequence {
     enum Result: Equatable {
         case finished
         /// The runtime did not stop in time. Exiting anyway is the right call:
-        /// the child processes are killed by the system, and the user's data was
-        /// already flushed first.
+        /// the user's data was flushed first, and the next launch reclaims any
+        /// child process that is still recorded.
         case timedOut
     }
 
@@ -29,12 +29,16 @@ struct ShutdownSequence {
         // Data first, so a slow runtime can never cost the user their text.
         flush()
 
-        return await withTaskGroup(of: Result.self) { group in
-            group.addTask { await stopRuntime(); return .finished }
-            group.addTask { await timeout(limit); return .timedOut }
-            let first = await group.next() ?? .timedOut
-            group.cancelAll()
-            return first
+        // Not a task group: a group waits for every child before it returns, so
+        // work that ignores cancellation would hold the quit past the limit.
+        return await withCheckedContinuation { continuation in
+            var waiting: CheckedContinuation<Result, Never>? = continuation
+            func finish(_ result: Result) {
+                waiting?.resume(returning: result)
+                waiting = nil
+            }
+            Task { await stopRuntime(); finish(.finished) }
+            Task { await timeout(limit); finish(.timedOut) }
         }
     }
 }

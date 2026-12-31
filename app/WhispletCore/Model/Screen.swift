@@ -55,3 +55,53 @@ enum Screen: String, CaseIterable, Identifiable {
     static let primary: [Screen] = [.dictate, .meetings, .insights, .dictionary,
                                     .snippets, .style, .transforms, .scratchpad]
 }
+
+enum SettingsSection: String, CaseIterable, Identifiable {
+    case general = "General", system = "System", shortcuts = "Shortcuts"
+    case models = "Models", dictation = "Dictation", privacy = "Privacy"
+
+    var id: String { rawValue }
+
+    var symbol: String {
+        switch self {
+        case .general: return "slider.horizontal.3"
+        case .system: return "laptopcomputer"
+        case .shortcuts: return "keyboard"
+        case .models: return "memorychip"
+        case .dictation: return "waveform"
+        case .privacy: return "shield"
+        }
+    }
+}
+
+/// Where the main window is, and whether Settings is open over it.
+struct AppNavigation: Equatable {
+    var screen: Screen = .dictate
+    var settingsOpen = false
+    var settingsSection: SettingsSection = .general
+
+    /// Goes to a screen, closing Settings if it is in the way.
+    mutating func show(_ screen: Screen) {
+        settingsOpen = false
+        self.screen = screen
+    }
+
+    /// Opens Settings at a section, or wherever it was last.
+    mutating func openSettings(at section: SettingsSection? = nil) {
+        if let section { settingsSection = section }
+        settingsOpen = true
+    }
+
+    /// The design specifies that closing Settings returns to Dictate.
+    mutating func closeSettings() { show(.dictate) }
+}
+
+extension Recovery {
+    /// Where "Open Settings" can fix this problem. A failed transcription
+    /// is a model problem, whether or not there is audio to try again. A recording that would
+    /// not start and a refused paste are fixed by the microphone and
+    /// Accessibility rows, which are both in General.
+    var settingsSection: SettingsSection {
+        isTranscriptionFailure || actions.contains(.retryTranscribe) ? .models : .general
+    }
+}

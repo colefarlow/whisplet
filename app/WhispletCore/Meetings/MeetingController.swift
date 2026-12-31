@@ -16,6 +16,7 @@ final class MeetingController {
     private var processingID: UUID?
     var selectedID: UUID?
     private let recorder: MeetingCapturing
+    private let alerts: MeetingAlerting?
     private let convertAudio: (URL, URL) async throws -> Double
     private var task: Task<Void, Never>?
     private var importing: Task<Double, Error>?
@@ -32,9 +33,11 @@ final class MeetingController {
     func isProcessing(_ id: UUID) -> Bool { processingID == id }
     init(store: MeetingStore = MeetingStore(), recorder: MeetingCapturing, speakerModelURL: URL,
          speakerModelReady: Bool, installModel: @escaping (@escaping @Sendable (String) async -> Void) async throws -> Void,
-         convertAudio: @escaping (URL, URL) async throws -> Double = MeetingAudioImport.convert) {
+         convertAudio: @escaping (URL, URL) async throws -> Double = MeetingAudioImport.convert,
+         alerts: MeetingAlerting? = nil) {
         self.store = store
         self.recorder = recorder
+        self.alerts = alerts
         self.convertAudio = convertAudio
         self.speakerModelURL = speakerModelURL
         self.speakerModelReady = speakerModelReady
@@ -42,8 +45,8 @@ final class MeetingController {
         recorder.onFailure = { [weak self] message in
             Task { @MainActor in
                 guard let self, self.ownsCapture else { return }
-                self.problem = message
-                await self.stopCapture(process: nil)
+                self.alerts?.recordingStopped()
+                await self.stopCapture(process: nil, failure: message)
             }
         }
         selectedID = store.meetings.first?.id
@@ -102,7 +105,13 @@ final class MeetingController {
                 busy = false
                 return
             }
+            // Capture can end while it is still opening, before there is a recording for onFailure to stop.
+            if let failure = recorder.failure {
+                alerts?.recordingStopped()
+                throw RuntimeError.failed(failure)
+            }
             current?.status = .recording
+            alerts?.askPermission()
             saveCurrent()
             progress = "Recording locally. Transcript and speaker labels are processed after Stop."
             timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
@@ -128,20 +137,22 @@ final class MeetingController {
         current?.duration = recorder.duration
         saveCurrent()
     }
-    func stopCapture(process runtime: MeetingProcessing?) async {
+    /// `reported` is why the recorder ended by itself. A save problem is separate: it never holds back the transcript.
+    func stopCapture(process runtime: MeetingProcessing?, failure reported: String? = nil) async {
         guard ownsCapture else { return }
         timer?.invalidate(); timer = nil
         current?.duration = recorder.duration
         current?.status = .processing // Prevent a second stop during the await.
         processingID = current?.id
-        let failure = await recorder.stop()
+        let stopped = await recorder.stop()
+        let failure = reported ?? stopped
         if let failure { problem = failure }
         current?.status = .interrupted
-        current?.issue = failure ?? problem
+        current?.issue = failure
         saveCurrent()
         processingID = nil
         busy = false
-        if failure == nil, problem == nil, let runtime, let id = current?.id { processMeeting(id, runtime: runtime) }
+        if failure == nil, let runtime, let id = current?.id { processMeeting(id, runtime: runtime) }
     }
     /// Copies an audio or video file into a new meeting, then transcribes it
     /// like a recording. Returns once the audio is saved; processing continues.
@@ -319,6 +330,22 @@ final class MeetingController {
             save(record)
         }
     }
+    /// Not while this meeting is starting, recording, paused or being processed. Work on another one doesn't matter.
+    func canDelete(_ id: UUID) -> Bool {
+        !isProcessing(id) && !(current?.id == id && (ownsCapture || current?.status == .starting))
+    }
+    /// Only the confirmed Delete meeting button calls this. True when the meeting is gone.
+    func delete(_ id: UUID) -> Bool {
+        guard canDelete(id) else { return false }
+        problem = nil
+        do { try store.delete(id) } catch {
+            problem = "The meeting was not deleted. \(error.localizedDescription)"
+            return false
+        }
+        if current?.id == id { current = nil } // Otherwise the next save would write it back.
+        if selectedID == id { selectedID = nil }
+        return true
+    }
     private func persistCurrent() throws {
         if let current { try store.save(current) }
     }
@@ -326,8 +353,9 @@ final class MeetingController {
     func saveCurrent() {
         if let current { save(current) }
     }
+    /// The store reports a failed save until one works, so `problem` keeps no copy that could outlive it.
     private func save(_ record: MeetingRecord) {
-        do { try store.save(record) } catch { problem = store.problem }
+        try? store.save(record)
     }
     /// Saves every meeting with unsaved changes, not only the current one.
     func retrySave() {

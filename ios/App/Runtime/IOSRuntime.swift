@@ -5,7 +5,7 @@ import UIKit
 @MainActor
 final class IOSRuntime: WhispletRuntimeService {
     let installer = ModelInstaller()
-    private let recorder = MicrophoneRecorder()
+    private let recorder: MicrophoneRecorder
     private let speech = LocalSpeech()
     private let cleaner = EmbeddedCleanup()
     private var generation = UUID()
@@ -17,11 +17,14 @@ final class IOSRuntime: WhispletRuntimeService {
     }
     private lazy var idle = IdleRelease { [speech] in await speech.release() }
     private var processing = false
+    /// The new recording being processed, which Cancel removes. Never one kept earlier that is being retried.
+    private var fresh: URL?
     private var backgroundTask = UIBackgroundTaskIdentifier.invalid
     private(set) var lastRawText = ""
     private(set) var statusDetail = "Models run only on this iPhone."
 
-    init() {
+    init(recorder: MicrophoneRecorder = MicrophoneRecorder()) {
+        self.recorder = recorder
         recorder.idled = { [weak self] in self?.releaseIfInBackground() }
     }
 
@@ -48,8 +51,7 @@ final class IOSRuntime: WhispletRuntimeService {
     var chosenSpeech: PhoneModelPack { installer.chosenSpeech }
 
     var recoveryRecordings: [RecoveryRecording] {
-        let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("PendingRecordings")
-        return ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.creationDateKey])) ?? [])
+        ((try? FileManager.default.contentsOfDirectory(at: RecoveryRecording.directory, includingPropertiesForKeys: [.creationDateKey])) ?? [])
             .filter { $0.pathExtension == "caf" }
             .map { RecoveryRecording(url: $0, date: (try? $0.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast) }
             .sorted { $0.date > $1.date }
@@ -130,13 +132,14 @@ final class IOSRuntime: WhispletRuntimeService {
     func stopRecording(dictionary: [DictionaryReplacement.Entry], snippets: [String: String], style: String, cleanup: Bool) async throws -> String {
         let url: URL
         do { url = try recorder.stop() } catch { busy = false; throw error }
+        fresh = url
         return try await process(url, dictionary: dictionary, snippets: snippets, style: style, cleanup: cleanup)
     }
 
     private func process(_ url: URL, dictionary: [DictionaryReplacement.Entry], snippets: [String: String], style: String, cleanup: Bool) async throws -> String {
         let operation = generation
         processing = true
-        defer { busy = false; processing = false; endBackgroundTask() }
+        defer { busy = false; processing = false; fresh = nil; endBackgroundTask() }
         // Out of background time, iOS suspends this work and it finishes when Whisplet reopens.
         // Not ending the task here would make iOS terminate the app instead.
         backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Finish dictation") { [weak self] in
@@ -168,8 +171,7 @@ final class IOSRuntime: WhispletRuntimeService {
         let key = result.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: .punctuationCharacters)
         if let match = snippets.first(where: { $0.key.caseInsensitiveCompare(key) == .orderedSame }) { result = match.value }
         // Successful dictations keep text history, not microphone recordings.
-        try? FileManager.default.removeItem(at: url)
-        try? FileManager.default.removeItem(at: url.deletingPathExtension().appendingPathExtension("txt"))
+        RecoveryRecording.remove(url)
         return result
     }
 
@@ -193,6 +195,7 @@ final class IOSRuntime: WhispletRuntimeService {
     func cancelRecording() {
         generation = UUID()
         recorder.cancel()
+        if let fresh { RecoveryRecording.remove(fresh) }
         if !processing { busy = false }
         releaseIfInBackground()
         statusDetail = processing ? "Canceling local processing…" : "Dictation canceled"

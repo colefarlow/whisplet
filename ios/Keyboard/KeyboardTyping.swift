@@ -69,6 +69,13 @@ enum TypingRules {
         let word = before[...last].split(whereSeparator: \.isWhitespace).last?.lowercased() ?? ""
         return !abbreviations.contains(String(word.drop { !$0.isLetter }))
     }
+
+    /// Whether dictated text needs a space first: not at the start of a field or line, after a space, or after an
+    /// opening bracket or quote. A straight quote opens only where a word could start.
+    static func needsSpace(after before: String) -> Bool {
+        guard let last = before.last, !last.isWhitespace, !"([{<“‘«".contains(last) else { return false }
+        return !"\"'".contains(last) || needsSpace(after: String(before.dropLast()))
+    }
 }
 
 /// Types into the field and corrects a word as it ends, only when every letter of it was typed here and the field still
@@ -77,6 +84,8 @@ enum TypingRules {
 final class KeyboardTyping {
     private struct Correction { let word, trail, old, new: String }
     private var word = ""
+    /// The keyboard capitalized the word by itself. Nobody pressed Shift.
+    private var automaticCapital = false
     /// A period or colon after the word. It may belong to an address, so every correction waits for the space.
     private var trail = ""
     private var field: UUID?
@@ -85,24 +94,28 @@ final class KeyboardTyping {
     private var rejected: Set<String> = []
     private var protected: Set<String>?
     private let checker = UITextChecker()
+    private let savedTerms: () -> [String]?
     private lazy var language: String? = {
         let english = UITextChecker.availableLanguages.filter { $0.hasPrefix("en") }
         return english.first { $0.count > 2 && Locale.current.identifier.hasPrefix($0) } ?? english.first { $0 == "en_US" } ?? english.first
     }()
 
-    init() {}
+    init(savedTerms: @escaping () -> [String]? = InlineVocabulary.savedTerms) { self.savedTerms = savedTerms }
 
     /// Forgets the current word. Words the user changed back stay left alone until the field changes.
     func reset() { word = ""; trail = ""; applied = nil; protected = nil }
 
-    func insert(_ value: String, into proxy: UITextDocumentProxy) {
+    func insert(_ value: String, into proxy: UITextDocumentProxy, automaticCapital: Bool = false) {
         applied = nil
         guard value.count == 1, let character = value.first, (proxy.selectedText ?? "").isEmpty else {
             word = ""; trail = ""
             return proxy.insertText(value)
         }
         if character.isLetter || (character == "'" && !word.isEmpty && trail.isEmpty) {
-            if word.isEmpty || !trail.isEmpty { begin(in: proxy) }
+            if word.isEmpty || !trail.isEmpty {
+                begin(in: proxy)
+                self.automaticCapital = automaticCapital
+            }
             let text = character == "'" && proxy.smartQuotesType == .yes ? "’" : value
             word += text
             return proxy.insertText(text)
@@ -117,6 +130,13 @@ final class KeyboardTyping {
         }
         if ".:".contains(character), trail.isEmpty, !word.isEmpty { trail = value } else { word = ""; trail = "" }
         proxy.insertText(value)
+    }
+
+    /// Finished speech goes in as it is, apart from the space before it. Typing must not correct it afterwards.
+    func insertDictation(_ text: String, into proxy: UITextDocumentProxy) {
+        let spaced = text.first?.isWhitespace == false && TypingRules.needsSpace(after: proxy.documentContextBeforeInput ?? "")
+        proxy.insertText(spaced ? " " + text : text)
+        reset()
     }
 
     /// Right after a correction, puts back what was typed. Otherwise deletes one character.
@@ -160,10 +180,11 @@ final class KeyboardTyping {
               let before = textBefore(word + trail, in: proxy), let own = protectedWords(), !own.contains(key) else { return nil }
         // "i." may be a list or an abbreviation.
         if key == "i", !trail.isEmpty || !(character.isWhitespace || character == ",") { return nil }
+        // A capital may be a name, even where the keyboard added it, so only a known mistake that starts a sentence is
+        // fixed. "Im" and "Ive" are names as well: with Shift pressed they stay.
+        if capital, !TypingRules.startsSentence(after: before) || (["im", "ive"].contains(key) && !automaticCapital) { return nil }
         var fixed = TypingRules.known[key]
-        // A capital inside a sentence is probably a name.
-        if fixed == nil, key.count >= 4, key.allSatisfy({ $0.isASCII && $0.isLetter }),
-           !capital || TypingRules.startsSentence(after: before), let language {
+        if fixed == nil, !capital, key.count >= 4, key.allSatisfy({ $0.isASCII && $0.isLetter }), let language {
             let range = NSRange(location: 0, length: key.utf16.count)
             if checker.rangeOfMisspelledWord(in: word, range: range, startingAt: 0, wrap: false, language: language).location != NSNotFound {
                 fixed = TypingRules.confident(key, guesses: checker.guesses(forWordRange: range, in: key, language: language) ?? [])
@@ -205,7 +226,7 @@ final class KeyboardTyping {
     /// over a word it may hold. The next word tries again.
     private func protectedWords() -> Set<String>? {
         if let protected { return protected }
-        guard let terms = InlineVocabulary.savedTerms() else { return nil }
+        guard let terms = savedTerms() else { return nil }
         let words = Set(terms.flatMap { $0.split(whereSeparator: \.isWhitespace).map { Self.key(String($0)) } })
         protected = words
         return words

@@ -23,6 +23,7 @@ struct MeetingsScreen: View {
     @State private var folderName = ""
     @State private var separating: UUID?
     @State private var reprocessing: UUID?
+    @State private var deleting: MeetingRecord?
     private var meetings: MeetingController { state.meetings }
 
     var body: some View {
@@ -32,8 +33,10 @@ struct MeetingsScreen: View {
                     Image(systemName: "exclamationmark.circle").foregroundStyle(W.slate)
                     VStack(alignment: .leading, spacing: 10) {
                         Text(problem).wUI(13.5).foregroundStyle(W.ink).textSelection(.enabled)
-                        if meetings.store.problem != nil {
+                        if meetings.store.saveProblem != nil {
                             Button("Retry saving") { meetings.retrySave() }.buttonStyle(SecondaryButtonStyle())
+                        } else if problem == meetings.store.loadProblem {
+                            Button("Dismiss") { meetings.store.dismissLoadProblem() }.buttonStyle(SecondaryButtonStyle())
                         }
                     }
                 }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(RoundedRectangle(cornerRadius: 10).fill(W.mist))
@@ -73,6 +76,10 @@ struct MeetingsScreen: View {
             }
             Button("Cancel", role: .cancel) {}
         }
+        .alert("Delete this meeting?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { record in
+            Button("Cancel", role: .cancel) {}
+            Button("Delete meeting", role: .destructive) { if meetings.delete(record.id) { state.meetingPageOpen = false } }
+        } message: { Text("“\($0.title)” moves to the Trash with its recording, transcripts, summary and your notes.") }
     }
 
     /// Both replace something saved, so neither starts from the menu alone.
@@ -119,12 +126,12 @@ struct MeetingsScreen: View {
                     start: { startRecording(mode, title: calendarEvent?.title) },
                     chooseFile: { if let url = chooseAudioFile() { importAudio(url) } },
                     setUp: { if available { meetings.installSpeakerModel() } },
-                    settings: { state.openSettings(); state.settingsSection = .system },
+                    allowMicrophone: { Task { await state.requestMicrophoneAccess() } },
                     dismiss: closeForm)
             }
             upcomingMeetings
             MeetingLibraryView(records: meetings.store.meetings, tab: libraryTab, query: query, folder: $folder,
-                               recent: meetings.selectedID, folders: folderActions, open: openMeeting)
+                               recent: meetings.selectedID, folders: folderActions, canDelete: meetings.canDelete, delete: { deleting = $0 }, open: openMeeting)
         }
     }
 
@@ -210,7 +217,7 @@ struct MeetingsScreen: View {
             title: Binding(get: { record.title }, set: { value in meetings.edit(record.id) { $0.title = value } }),
             notes: Binding(get: { record.notes }, set: { value in meetings.edit(record.id) { $0.notes = value } }),
             tab: $tab,
-            storageProblem: meetings.store.problem != nil,
+            storageProblem: meetings.store.saveProblem != nil,
             rename: { meetings.rename(record.id, speaker: $0, name: $1, passages: record.passages) },
             folders: folderActions,
             audio: audioControl(record),
@@ -297,6 +304,8 @@ struct MeetingsScreen: View {
                 .disabled(!available || state.coordinator.phase.isBusy || !meetings.speakerModelReady)
                 .help("Creates new speaker labels and clears manual names. Personal notes stay intact.")
         }
+        Divider()
+        Button("Delete meeting", role: .destructive) { deleting = record }.disabled(!meetings.canDelete(record.id))
     }
 
     private func copy(_ text: String) {

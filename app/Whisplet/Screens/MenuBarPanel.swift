@@ -70,7 +70,7 @@ struct MenuBarPanel: View {
         }
         if state.runtimeProblem != nil { return "Models need attention" }
         return state.preferences.shortcuts.isEmpty ? "Ready to dictate"
-            : "Hold \(state.preferences.shortcutSummary) to dictate"
+            : "\(state.preferences.activationMode == .handsFree ? "Press" : "Hold") \(state.preferences.shortcutSummary) to dictate"
     }
 
     private var detail: String {
@@ -81,6 +81,7 @@ struct MenuBarPanel: View {
                 : "Use Stop above when you are done. Escape needs Accessibility access."
         }
         if !ready { return "Open Whisplet to finish setting up." }
+        if state.preferences.shortcuts.isEmpty { return "Choose Start dictating below." }
         return state.preferences.activationMode == .handsFree
             ? "Press once to start, once to stop."
             : "Hold the key while you speak."

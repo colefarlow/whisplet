@@ -15,6 +15,9 @@ struct PhoneMeetingPage: View {
     @State private var draft = ""
     @State private var confirmingRedo = false
     @State private var confirmingSeparation = false
+    @State private var deleting: MeetingRecord?
+    @State private var deleted = false
+    @Environment(\.dismiss) private var dismiss
     @FocusState private var writing: Bool
 
     init(model: AppModel, meetings: MeetingController, id: UUID) {
@@ -48,8 +51,9 @@ struct PhoneMeetingPage: View {
     var body: some View {
         Group {
             if let record = Self.find(id, in: meetings) { confirmingSpeakers(page(record)) }
-            else { ContentUnavailableView("Meeting unavailable", systemImage: "doc.text") }
+            else if !deleted { ContentUnavailableView("Meeting unavailable", systemImage: "doc.text") }
         }
+        .modifier(PhoneMeetingDeletion(model: model, meetings: meetings, record: $deleting) { deleted = true; dismiss() })
         .foregroundStyle(PhoneMeetingInk.ink)
         .frame(maxWidth: .infinity, maxHeight: .infinity).background(PhoneMeetingInk.canvas)
         .navigationBarTitleDisplayMode(.inline).toolbarBackground(PhoneMeetingInk.canvas, for: .navigationBar)
@@ -196,7 +200,7 @@ struct PhoneMeetingPage: View {
         VStack(alignment: .leading, spacing: 10) {
             TextField("Thoughts, questions, anything to follow up on…", text: Binding(get: { record.notes }, set: { value in meetings.edit(id) { $0.notes = value } }), axis: .vertical)
                 .lineLimit(8...).lineSpacing(5).focused($writing).accessibilityLabel("My thoughts").meetingCard()
-            Text(meetings.store.problem == nil ? "Saved on this iPhone, separate from the transcript." : "Not saved yet. Try saving again above.")
+            Text(meetings.store.saveProblem == nil ? "Saved on this iPhone, separate from the transcript." : "Not saved yet. Try saving again above.")
                 .font(.caption).foregroundStyle(PhoneMeetingInk.slate).padding(.horizontal, 6)
         }
     }
@@ -227,6 +231,10 @@ struct PhoneMeetingPage: View {
                     }
                 }
             }
+        }
+        Section {
+            Button(role: .destructive) { deleting = record } label: { Label("Delete meeting", systemImage: "trash") }
+                .disabled(!meetings.canDelete(id))
         }
     }
 }

@@ -13,7 +13,9 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, Meeting
     private var clock: MeetingClock?
     private var writers: [String: AVAudioFile] = [:]
     private var converters: [String: AVAudioConverter] = [:]
-    private var failure: String?
+    /// The first failure, used only on `queue`.
+    private var firstFailure: String?
+    var failure: String? { queue.sync { firstFailure } }
     private var tapped = false
     var onFailure: ((String) -> Void)?
     private static let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
@@ -64,7 +66,7 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, Meeting
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { throw RuntimeError.failed("No usable microphone is connected.") }
         try queue.sync {
-            failure = nil
+            firstFailure = nil
             converters = [:]
             for track in mode == .remote ? ["mic", "system"] : ["mic"] {
                 writers[track] = try AVAudioFile(forWriting: directory.appendingPathComponent("\(track).caf"), settings: Self.format.settings)
@@ -103,7 +105,7 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, Meeting
             clock = nil
             writers = [:]
             converters = [:]
-            return failure
+            return firstFailure
         }
         guard let oldStream else { return captureFailure }
         let stopFailure: String? = await withCheckedContinuation { continuation in
@@ -150,7 +152,7 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, Meeting
     }
 
     private func append(_ buffer: AVAudioPCMBuffer, track: String, timestamp: Double) {
-        guard failure == nil, let position = clock?.position(at: timestamp), position.isFinite,
+        guard firstFailure == nil, let position = clock?.position(at: timestamp), position.isFinite,
               let file = writers[track] else { return }
         if converters[track]?.inputFormat != buffer.format {
             converters[track] = AVAudioConverter(from: buffer.format, to: Self.format)
@@ -188,8 +190,8 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, Meeting
         } catch { fail("The meeting recording could not be written: \(error.localizedDescription)") }
     }
     private func fail(_ message: String) {
-        guard failure == nil else { return }
-        failure = message
+        guard firstFailure == nil else { return }
+        firstFailure = message
         DispatchQueue.main.async { [weak self] in self?.onFailure?(message) }
     }
 }

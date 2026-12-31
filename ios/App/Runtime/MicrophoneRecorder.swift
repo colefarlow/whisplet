@@ -31,17 +31,7 @@ final class MicrophoneRecorder: @unchecked Sendable {
             try? session.setActive(false)
             throw IOSRuntimeError.message("No microphone is available.")
         }
-        var directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("PendingRecordings", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        // Voice stays on this phone: keep recordings, including unfinished ones, out of device backups.
-        var backup = URLResourceValues()
-        backup.isExcludedFromBackup = true
-        try directory.setResourceValues(backup)
-        let url = directory.appendingPathComponent(UUID().uuidString).appendingPathExtension("caf")
-        let recording = try AVAudioFile(forWriting: url, settings: format.settings)
-        lock.lock(); file = recording; writeError = nil; lock.unlock()
-        output = url
+        try open(format)
         if !reusingSession {
             if tapInstalled { engine.inputNode.removeTap(onBus: 0); tapInstalled = false }
             engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
@@ -58,10 +48,26 @@ final class MicrophoneRecorder: @unchecked Sendable {
         } catch {
             if tapInstalled { engine.inputNode.removeTap(onBus: 0); tapInstalled = false }
             lock.lock(); file = nil; lock.unlock()
+            if let url = output { RecoveryRecording.remove(url) }
             output = nil
             try? session.setActive(false)
             throw error
         }
+    }
+
+    /// Starts the file that receives the next utterance.
+    func open(_ format: AVAudioFormat) throws {
+        var directory = RecoveryRecording.directory
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        // Voice stays on this phone: keep recordings, including unfinished ones, out of device backups.
+        var backup = URLResourceValues()
+        backup.isExcludedFromBackup = true
+        try directory.setResourceValues(backup)
+        let url = directory.appendingPathComponent(UUID().uuidString).appendingPathExtension("caf")
+        let recording = try AVAudioFile(forWriting: url, settings: format.settings)
+        lock.lock(); file = recording; writeError = nil; lock.unlock()
+        output = url
+        startedAt = Date()
     }
 
     func stop() throws -> URL {
@@ -76,6 +82,7 @@ final class MicrophoneRecorder: @unchecked Sendable {
         }
         if let error { throw error }
         guard Date().timeIntervalSince(startedAt ?? Date()) >= 0.3 else {
+            RecoveryRecording.remove(url)
             throw IOSRuntimeError.message("That recording was too short. Hold the microphone a little longer.")
         }
         return url
@@ -93,7 +100,7 @@ final class MicrophoneRecorder: @unchecked Sendable {
         if tapInstalled { engine.inputNode.removeTap(onBus: 0); tapInstalled = false }
         lock.lock(); file = nil; lock.unlock()
         let kept = keepingAudio && output != nil && Date().timeIntervalSince(startedAt ?? Date()) >= 0.3
-        if let url = output, !kept { try? FileManager.default.removeItem(at: url) }
+        if let url = output, !kept { RecoveryRecording.remove(url) }
         output = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         return kept

@@ -8,7 +8,8 @@ final class KeyboardSessionBridge {
     private let model: AppModel
     private let store: SessionExchangeStore?
     private let isForeground: @MainActor () -> Bool
-    private var activeID: UUID?
+    private var activeID: UUID? { didSet { activeExpiry = .distantFuture } }
+    private var activeExpiry = Date.distantFuture
     private var operation: Task<Void, Never>?
     private var synchronizing = false
     private var interruption: NSObjectProtocol?
@@ -42,9 +43,9 @@ final class KeyboardSessionBridge {
     }
 
     /// The microphone or its mailbox is gone. Keep the audio and stop claiming to listen.
-    private func interrupted() {
+    private func interrupted(atLimit: Bool = false) {
         if model.phase == .starting { operation?.cancel() }
-        model.interrupt()
+        model.interrupt(atLimit: atLimit)
     }
 
     private func started() {
@@ -55,7 +56,7 @@ final class KeyboardSessionBridge {
             try store.publishAvailability(active: model.keyboardSessionActive)
             if activeID == nil {
                 if let old = try store.snapshot(), !old.phase.isTerminal { try store.cancel(sessionID: old.id) }
-                activeID = try store.requestStart().id
+                activeID = try store.requestStart(inApp: true).id
             }
             if let id = activeID { try store.transition(sessionID: id, to: .recording) }
         } catch {
@@ -129,6 +130,10 @@ final class KeyboardSessionBridge {
         guard let store else { return }
         do {
             if store.endSessionRequested() {
+                if model.phase == .processing { // Only the microphone goes off. The words still finish.
+                    try store.publishAvailability(active: false)
+                    return interrupted()
+                }
                 if let envelope = try store.snapshot(), !envelope.phase.isTerminal { try store.cancel(sessionID: envelope.id) }
                 try store.publishAvailability(active: false)
                 discardActiveWork()
@@ -138,18 +143,23 @@ final class KeyboardSessionBridge {
             let envelope = try store.snapshot()
             model.keyboardStartPending = envelope?.phase == .requested
             if let id = activeID, envelope?.id != id {
+                if Date() >= activeExpiry { // It ran out before it was replaced. Nobody canceled it.
+                    activeID = nil
+                    return interrupted(atLimit: true)
+                }
                 // A fast Cancel -> Dictate can replace the file between polls.
                 // End the old microphone before accepting the replacement UUID.
                 discardActiveWork()
                 return
             }
             guard let session = envelope else { return }
+            activeExpiry = session.expiresAt
             if session.phase == .cancelled {
                 if activeID == session.id { discardActiveWork() }
                 return
             }
             if session.phase == .expired {
-                if activeID == session.id, model.phase != .processing { interrupted() }
+                if activeID == session.id, model.phase != .processing { interrupted(atLimit: true) }
                 return
             }
             if activeID == nil, session.isStaleRequest() {
@@ -181,8 +191,9 @@ final class KeyboardSessionBridge {
                 }
                 return
             }
-            if session.phase == .recording, session.command == .stop, model.phase == .recording {
-                try store.transition(sessionID: session.id, to: .processing)
+            let stopped = session.command == .stop
+            if session.phase == .recording, model.phase == .recording, stopped || Date() >= session.expiresAt {
+                try store.transition(sessionID: session.id, to: .processing, message: stopped ? nil : "Dictation stopped at the ten-minute limit.")
                 operation = Task { await model.stop() }
             }
         } catch {

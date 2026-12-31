@@ -315,6 +315,8 @@ struct MeetingLibraryView: View {
     /// The meeting last opened, previewed until the pointer picks another.
     let recent: UUID?
     let folders: MeetingFolderActions
+    let canDelete: (UUID) -> Bool
+    let delete: (MeetingRecord) -> Void
     let open: (UUID) -> Void
 
     var body: some View {
@@ -347,7 +349,7 @@ struct MeetingLibraryView: View {
 
     @ViewBuilder private func list(_ shown: [MeetingRecord]) -> some View {
         if shown.isEmpty { noMatches }
-        else { MeetingDayList(records: shown, recent: recent, folders: folders, open: open) }
+        else { MeetingDayList(records: shown, recent: recent, folders: folders, canDelete: canDelete, delete: delete, open: open) }
     }
 
     private var noMatches: some View {
@@ -372,6 +374,8 @@ private struct MeetingDayList: View {
     let records: [MeetingRecord]
     let recent: UUID?
     let folders: MeetingFolderActions
+    let canDelete: (UUID) -> Bool
+    let delete: (MeetingRecord) -> Void
     let open: (UUID) -> Void
     @State private var previewID: UUID?
     @State private var width: CGFloat = 0
@@ -392,7 +396,11 @@ private struct MeetingDayList: View {
                             ForEach(group.records) { record in
                                 MeetingLibraryRow(record: record, selected: detail?.id == record.id,
                                                   preview: { previewID = record.id }, open: { open(record.id) })
-                                    .contextMenu { MeetingFolderMenu(record: record, folders: folders) }
+                                    .contextMenu {
+                                        MeetingFolderMenu(record: record, folders: folders)
+                                        Divider()
+                                        Button("Delete meeting", role: .destructive) { delete(record) }.disabled(!canDelete(record.id))
+                                    }
                             }
                         }
                         .padding(6).background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(W.mist))
@@ -641,7 +649,7 @@ struct MeetingCaptureForm: View {
     let start: () -> Void
     let chooseFile: () -> Void
     let setUp: () -> Void
-    let settings: () -> Void
+    let allowMicrophone: () -> Void
     let dismiss: () -> Void
 
     var body: some View {
@@ -666,7 +674,7 @@ struct MeetingCaptureForm: View {
             }
             HStack(spacing: 12) {
                 if mode != .file && !microphoneReady {
-                    Button("Allow microphone access", action: settings).buttonStyle(PrimaryButtonStyle())
+                    Button("Allow microphone access", action: allowMicrophone).buttonStyle(PrimaryButtonStyle())
                 } else if !speakerReady {
                     Button("Set up speaker model", action: setUp).buttonStyle(PrimaryButtonStyle()).disabled(dictationBusy)
                     Text("One-time download · 98 MB").wUI(12.5).foregroundStyle(W.slate)
