@@ -1,0 +1,275 @@
+[
+  {
+    "role": "cleanup",
+    "path": "s1-mini-q4_k_m.gguf",
+    "url": "https://huggingface.co/superwhisper/s1-mini-GGUF/resolve/34add00a48a2e5d24e5a4ee5405a99620a3a240c/s1-mini-q4_k_m.gguf",
+    "bytes": 484219808,
+    "sha256": "3b41ebe2502cbd03e811d5d16b022f5ab551eda58d62597d152f89535003c634"
+  },
+  {
+    "role": "cleanup",
+    "path": "LICENSE",
+    "url": "https://huggingface.co/superwhisper/s1-mini-GGUF/resolve/34add00a48a2e5d24e5a4ee5405a99620a3a240c/LICENSE",
+    "bytes": 12033,
+    "sha256": "f715982df6ce767ae64864d74b95644e5d658aab54717dbceeb252eb3cbcb421"
+  },
+  {
+    "role": "cleanup",
+    "path": "NOTICE",
+    "url": "https://huggingface.co/superwhisper/s1-mini-GGUF/resolve/34add00a48a2e5d24e5a4ee5405a99620a3a240c/NOTICE",
+    "bytes": 507,
+    "sha256": "6eb1e98a0d0046dd1b71da19d3b64ebccc12622e7d62e5efcad10298b4d66292"
+  },
+  {
+    "role": "cleanup",
+    "path": "README.md",
+    "url": "https://huggingface.co/superwhisper/s1-mini-GGUF/resolve/34add00a48a2e5d24e5a4ee5405a99620a3a240c/README.md",
+    "bytes": 14306,
+    "sha256": "9bef7654daba4658b0417bfc4115fde60856a43fbcb03f9864258c6ae172aba5"
+  },
+  {
+    "role": "speech",
+    "path": "Decoder.mlmodelc/analytics/coremldata.bin",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/Decoder.mlmodelc/analytics/coremldata.bin",
+    "bytes": 243,
+    "sha256": "4238c4e81ecd0dc94bd7dfbb60f7e2cc824107c1ffe0387b8607b72833dba350"
+  },
+  {
+    "role": "speech",
+    "path": "Decoder.mlmodelc/coremldata.bin",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/Decoder.mlmodelc/coremldata.bin",
+    "bytes": 554,
+    "sha256": "18647af085d87bd8f3121c8a9b4d4564c1ede038dab63d295b4e745cf2d7fb99"
+  },
+  {
+    "role": "speech",
+    "path": "Decoder.mlmodelc/metadata.json",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/Decoder.mlmodelc/metadata.json",
+    "bytes": 3427,
+    "sha256": "a39e93cd8371b8ded92635c7804fcd0590f0d1dd9415c6d19a0484be073077d9"
+  },
+  {
+    "role": "speech",
+    "path": "Decoder.mlmodelc/model.mil",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/Decoder.mlmodelc/model.mil",
+    "bytes": 13110,
+    "sha256": "ef2a0a281695398a62fde86ac269c68f73d5b578d7ed3b31f2ba91a2d1ea1f35"
+  },
+  {
+    "role": "speech",
+    "path": "Decoder.mlmodelc/weights/weight.bin",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/Decoder.mlmodelc/weights/weight.bin",
+    "bytes": 23604992,
+    "sha256": "48adf0f0d47c406c8253d4f7fef967436a39da14f5a65e66d5a4b407be355d41"
+  },
+  {
+    "role": "speech",
+    "path": "Encoder.mlmodelc/analytics/coremldata.bin",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/Encoder.mlmodelc/analytics/coremldata.bin",
+    "bytes": 243,
+    "sha256": "42e638870d73f26b332918a3496ce36793fbb413a81cbd3d16ba01328637a105"
+  },
+  {
+    "role": "speech",
+    "path": "Encoder.mlmodelc/coremldata.bin",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/Encoder.mlmodelc/coremldata.bin",
+    "bytes": 485,
+    "sha256": "d48034a167a82e88fc3df64f60af963ab3983538271175b8319e7d5720a0fb86"
+  },
+  {
+    "role": "speech",
+    "path": "Encoder.mlmodelc/metadata.json",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/Encoder.mlmodelc/metadata.json",
+    "bytes": 2921,
+    "sha256": "da24da9cca943fb29d7fa8e376d57fca7cb3aa08ca51b956b0b0e56813f087e9"
+  },
+  {
+    "role": "speech",
+    "path": "Encoder.mlmodelc/model.mil",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/Encoder.mlmodelc/model.mil",
+    "bytes": 959769,
+    "sha256": "ed7b19156ca29fa7dfd6891deb9fda4b0e8893f68597c985d135736546a43808"
+  },
+  {
+    "role": "speech",
+    "path": "Encoder.mlmodelc/weights/weight.bin",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/Encoder.mlmodelc/weights/weight.bin",
+    "bytes": 445187200,
+    "sha256": "e2020f323703477a5b21d7c2d282c403e371afb5962e79877e3033e73ba6f421"
+  },
+  {
+    "role": "speech",
+    "path": "JointDecision.mlmodelc/analytics/coremldata.bin",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/JointDecision.mlmodelc/analytics/coremldata.bin",
+    "bytes": 243,
+    "sha256": "bc69ef031ed427e888b1f3889d13eb373655edd5ac9927de20b5dae281b636b7"
+  },
+  {
+    "role": "speech",
+    "path": "JointDecision.mlmodelc/coremldata.bin",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/JointDecision.mlmodelc/coremldata.bin",
+    "bytes": 534,
+    "sha256": "f56ded0404498e666ffcd84dda0c393924fc3581345ad03e41429ff560cb97b6"
+  },
+  {
+    "role": "speech",
+    "path": "JointDecision.mlmodelc/metadata.json",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/JointDecision.mlmodelc/metadata.json",
+    "bytes": 2936,
+    "sha256": "3044edab5e4ee331d37cef7100074653c944a0e58184ab618aab183a0e0707bc"
+  },
+  {
+    "role": "speech",
+    "path": "JointDecision.mlmodelc/model.mil",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/JointDecision.mlmodelc/model.mil",
+    "bytes": 9723,
+    "sha256": "2cb084d7e0dc86ad3ddaa53a9631cdd5d97f19839218845b0e65ca065a4d1a5e"
+  },
+  {
+    "role": "speech",
+    "path": "JointDecision.mlmodelc/weights/weight.bin",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/JointDecision.mlmodelc/weights/weight.bin",
+    "bytes": 12642764,
+    "sha256": "4e0e63d840032f7f07ddb1d64446051166281e5491bf22da8a945c41f6eedb3e"
+  },
+  {
+    "role": "speech",
+    "path": "JointDecisionv3.mlmodelc/analytics/coremldata.bin",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/JointDecisionv3.mlmodelc/analytics/coremldata.bin",
+    "bytes": 243,
+    "sha256": "26def4bf73dd56d29dee21c8ef97cb8969e62f6120ed1adc91e46828e2737b6c"
+  },
+  {
+    "role": "speech",
+    "path": "JointDecisionv3.mlmodelc/coremldata.bin",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/JointDecisionv3.mlmodelc/coremldata.bin",
+    "bytes": 521,
+    "sha256": "f5fc08b741400f0088492c9e839418b1e18522f19cba28d361dd030c5f398342"
+  },
+  {
+    "role": "speech",
+    "path": "JointDecisionv3.mlmodelc/metadata.json",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/JointDecisionv3.mlmodelc/metadata.json",
+    "bytes": 3453,
+    "sha256": "d9307211b9a37e0f0ac260c7660b1571a3de25841035cfdf9b58fd40425f890f"
+  },
+  {
+    "role": "speech",
+    "path": "JointDecisionv3.mlmodelc/model.mil",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/JointDecisionv3.mlmodelc/model.mil",
+    "bytes": 11775,
+    "sha256": "be60732943389a047175111a83f8839f3eb39d4803adafa828a0871b2f39818d"
+  },
+  {
+    "role": "speech",
+    "path": "JointDecisionv3.mlmodelc/weights/weight.bin",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/JointDecisionv3.mlmodelc/weights/weight.bin",
+    "bytes": 12642764,
+    "sha256": "4e0e63d840032f7f07ddb1d64446051166281e5491bf22da8a945c41f6eedb3e"
+  },
+  {
+    "role": "speech",
+    "path": "Preprocessor.mlmodelc/analytics/coremldata.bin",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/Preprocessor.mlmodelc/analytics/coremldata.bin",
+    "bytes": 243,
+    "sha256": "c9beeb989c8d66f8be11df59bc6df277ec76cee404f6865b46243835ef562f6d"
+  },
+  {
+    "role": "speech",
+    "path": "Preprocessor.mlmodelc/coremldata.bin",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/Preprocessor.mlmodelc/coremldata.bin",
+    "bytes": 486,
+    "sha256": "dbde3f2300842c1fd51ef3ff948a0bcffe65ffd2dca10707f2509f32c1d65b1d"
+  },
+  {
+    "role": "speech",
+    "path": "Preprocessor.mlmodelc/metadata.json",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/Preprocessor.mlmodelc/metadata.json",
+    "bytes": 2841,
+    "sha256": "2a98699e22d279dd37fa1d238aeb1c6db1df0d6fad687775324157689d8f3acf"
+  },
+  {
+    "role": "speech",
+    "path": "Preprocessor.mlmodelc/model.mil",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/Preprocessor.mlmodelc/model.mil",
+    "bytes": 28181,
+    "sha256": "4b8518a956450fec57f06c2a21bdffc26973f7f1fa6842fb38fe917f896b6b93"
+  },
+  {
+    "role": "speech",
+    "path": "Preprocessor.mlmodelc/weights/weight.bin",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/Preprocessor.mlmodelc/weights/weight.bin",
+    "bytes": 491072,
+    "sha256": "129b76e3aeafa8afa3ea76d995b964b145fe83700d579f6ff42c4c38fa0968ea"
+  },
+  {
+    "role": "speech",
+    "path": "README.md",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/README.md",
+    "bytes": 4285,
+    "sha256": "4155baa7d7d6f0ada748e1db3c1b91d18c9f7eb7155efc1abfbbe9d4a6507712"
+  },
+  {
+    "role": "speech",
+    "path": "config.json",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/config.json",
+    "bytes": 475,
+    "sha256": "97f19ecccd0fdc730d76fb918090fa8bc64bce8ea4ad43715d5e9c2c7350db66"
+  },
+  {
+    "role": "speech",
+    "path": "parakeet_v3_vocab.json",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/parakeet_v3_vocab.json",
+    "bytes": 151122,
+    "sha256": "7ec60e05f1b24480736ec0eed40900f4626bce1fa9a60fd700ec7e2a59198735"
+  },
+  {
+    "role": "speech",
+    "path": "parakeet_vocab.json",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/parakeet_vocab.json",
+    "bytes": 151122,
+    "sha256": "7ec60e05f1b24480736ec0eed40900f4626bce1fa9a60fd700ec7e2a59198735"
+  },
+  {
+    "role": "compact",
+    "path": "Encoder.mlmodelc/analytics/coremldata.bin",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/EncoderInt4.mlmodelc/analytics/coremldata.bin",
+    "bytes": 243,
+    "sha256": "c296e0229ab5e32412fda92f8dcf47f0e63f0c34e343c0e2654f6c37649d2d79"
+  },
+  {
+    "role": "compact",
+    "path": "Encoder.mlmodelc/coremldata.bin",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/EncoderInt4.mlmodelc/coremldata.bin",
+    "bytes": 512,
+    "sha256": "3e6539cd5d5f1c3bd5a01921cd94af85eab609d49d47e1436a16faac958754d6"
+  },
+  {
+    "role": "compact",
+    "path": "Encoder.mlmodelc/metadata.json",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/EncoderInt4.mlmodelc/metadata.json",
+    "bytes": 2954,
+    "sha256": "77cc9bf9b66724b1d8f10d10cc963894136c7f5768746df2967261bd75146423"
+  },
+  {
+    "role": "compact",
+    "path": "Encoder.mlmodelc/model.mil",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/EncoderInt4.mlmodelc/model.mil",
+    "bytes": 874445,
+    "sha256": "e01525a428acf1c62ae952f6951c80d8608c1164394eed547fb37c03886510ff"
+  },
+  {
+    "role": "compact",
+    "path": "Encoder.mlmodelc/weights/weight.bin",
+    "url": "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml/resolve/7dd20fe6b1797d35f5e3307e8b1732d9a178edfe/EncoderInt4.mlmodelc/weights/weight.bin",
+    "bytes": 297912320,
+    "sha256": "6fcf5596562948c7482e116bdb3f364279bed970893b86737b67fe89f36367d9"
+  },
+  {
+    "role": "summary",
+    "path": "gemma-4-E4B_q4_0-it.gguf",
+    "url": "https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf/resolve/4b4a2c1d584be7264f87aac328a1bc739ce81b6c/gemma-4-E4B_q4_0-it.gguf",
+    "bytes": 5154941280,
+    "sha256": "676c35070db6dbe52f93e9c864ee0fba4eddea94b9c875d9cb10daff453fbaee"
+  }
+]

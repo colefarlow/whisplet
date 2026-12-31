@@ -1,0 +1,34 @@
+Whisplet meeting speaker model attribution
+
+Core ML conversion: FluidInference/diar-streaming-sortformer-coreml
+Pinned revision: ae9a27ab45dc0aa3abede7d2d6bad2b7a69aa6d1
+Variant: v3/palettized/SortformerEfficient_v2.1.mlmodelc
+Source: https://huggingface.co/FluidInference/diar-streaming-sortformer-coreml
+The pinned model card declares Creative Commons Attribution 4.0 International:
+https://creativecommons.org/licenses/by/4.0/
+No model weights are included in Whisplet's source or app bundle. Setup downloads
+an unmodified, hash-verified copy and the full pinned model card into the app's
+local Models/MeetingSpeakers directory.
+
+Base model: NVIDIA diar_streaming_sortformer_4spk-v2.1
+https://huggingface.co/nvidia/diar_streaming_sortformer_4spk-v2.1
+NVIDIA Open Model License: https://developer.nvidia.com/open-model-license
+
+Runtime: FluidAudio, Apache License 2.0, pinned source revision
+2d6c42ca5f3accc0faf9fee9e0fff5b9b2cf6042.
+https://github.com/FluidInference/FluidAudio
+
+Optional "Separate more speakers" models: pyannote speaker-diarization-community-1
+Original authors: pyannote (pipeline), WeSpeaker (voice embedding) and
+BUT Speech@FIT, Brno University of Technology (PLDA parameters)
+https://huggingface.co/pyannote/speaker-diarization-community-1
+https://huggingface.co/BUT-FIT/diarizen-wavlm-large-s80-md
+License: Creative Commons Attribution 4.0 International (CC-BY-4.0):
+https://creativecommons.org/licenses/by/4.0/
+Modified Core ML conversion by FluidInference: FluidInference/speaker-diarization-coreml
+Pinned revision: df2625ac79a7ac6b65ad868fee6d80f320da4232
+Source: https://huggingface.co/FluidInference/speaker-diarization-coreml
+Models: Segmentation.mlmodelc, FBank.mlmodelc, Embedding.mlmodelc,
+PldaRho.mlmodelc and plda-parameters.json
+Whisplet does not change these files. Setup downloads hash-verified copies, with
+the pinned LICENSE and NOTICE.md, into Models/MeetingSpeakers/speaker-diarization.
