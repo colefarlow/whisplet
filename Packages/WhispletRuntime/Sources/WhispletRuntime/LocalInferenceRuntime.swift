@@ -194,9 +194,11 @@ public actor LocalInferenceRuntime {
             return result
         } catch {
             // Every exit path releases, including the two checks above, so a
-            // cancelled operation can never strand the gate.
+            // cancelled operation can never strand the gate. Work that failed
+            // because it was superseded reports that, not the broken request.
+            let superseded = !isGenerationCurrent(token)
             await gate.release()
-            throw error
+            throw superseded ? RuntimeError.cancelled : error
         }
     }
 
@@ -482,7 +484,14 @@ public actor LocalInferenceRuntime {
         isShuttingDown = true
         generation &+= 1
 
+        // Before the gate: a request in flight holds it for up to the request
+        // timeout, and stopping its server is what makes that request fail now.
+        async let cleanupStopped: Void = cleanupServer.stop()
+        async let summaryStopped: Void = summaryServer.stop()
+        _ = await (cleanupStopped, summaryStopped)
+
         await gate.acquire()
+        // Again, for a child launched just as the first stop ran.
         await cleanupServer.stop()
         await summaryServer.stop()
         await speech.unload()

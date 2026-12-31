@@ -32,6 +32,8 @@ struct Recovery: Equatable {
     var actions: [Action]
     /// Transcription succeeded and the text is available, but no paste was sent.
     var isTranscriptionReady = false
+    /// Transcribing failed, with or without a recording left to try again.
+    var isTranscriptionFailure = false
 
     enum Action: String, Equatable {
         case copy, retryInsert, retryCleanup, retryTranscribe, useRaw, openSettings, dismiss
@@ -96,6 +98,14 @@ final class SessionCoordinator {
     /// referenced by a saved record or deleted. Nothing else may remove it, and
     /// no path may forget it.
     private var ownedAudio: RecordedAudio?
+    /// The entry for `ownedAudio` as far as it has got, so quitting can save it.
+    private var draft: DictationRecord?
+    /// The recorder call under way, and everything queued behind it.
+    private var recorderCalls: Task<Void, Never>?
+    private var isStartingRecorder = false
+    /// True when the shortcut press that is still being judged opened this
+    /// session. A press during somebody else's session never owns it.
+    private var startedByPress = false
     /// Settings are read once, when the session starts. Reading them again after
     /// the model finishes would pick up whatever app the user has since moved
     /// to, and clean the text for the wrong one.
@@ -152,8 +162,10 @@ final class SessionCoordinator {
     /// Begins recording. Captures the target now, because by the time the text
     /// exists the user may be somewhere else. `search` finishes a lookup that
     /// would otherwise keep the microphone waiting.
-    func begin(target: InsertionTarget?, search: TargetSearch? = nil) async {
+    func begin(target: InsertionTarget?, search: TargetSearch? = nil, byPress: Bool = false) async {
         guard !phase.isBusy else { return }
+        startedByPress = byPress
+        draft = nil
         generation += 1
         let mine = generation
         activeGeneration = mine
@@ -187,27 +199,38 @@ final class SessionCoordinator {
         phase = .listening(elapsed: 0)
 
         do {
-            try await recorder.start(deviceID: sessionSettings.microphoneID)
+            try await onRecorder { [self] in
+                // Cancelled while waiting for its turn: the microphone never opens.
+                guard isCurrent(mine) else { return }
+                isStartingRecorder = true
+                defer { isStartingRecorder = false }
+                try await recorder.start(deviceID: sessionSettings.microphoneID)
+                // A cancel that arrived while `start` was awaiting must still win.
+                if !isCurrent(mine) { await recorder.cancel() }
+            }
         } catch {
             // A start that fails while a newer session is already under way must
-            // not clobber it, and must not leave the recorder running.
-            guard activeGeneration == mine else {
-                await recorder.cancel()
-                return
-            }
+            // not clobber it.
+            guard isCurrent(mine) else { return }
             activeGeneration = nil
             capturedTarget = nil
             fail(headline: "Could not start recording",
                  detail: error.localizedDescription,
                  text: "",
                  actions: [.openSettings, .dismiss])
-            return
         }
-        // A cancel that arrived while `start` was awaiting must still win.
-        guard activeGeneration == mine else {
-            await recorder.cancel()
-            return
+    }
+
+    /// Runs recorder calls one at a time, in the order they were asked for, so a
+    /// slow start or stop left over from one session can never hit the next.
+    private func onRecorder<T>(_ call: @escaping @MainActor () async throws -> T) async throws -> T {
+        let previous = recorderCalls
+        let next = Task { @MainActor in
+            await previous?.value
+            return try await call()
         }
+        recorderCalls = Task { _ = await next.result }
+        return try await next.value
     }
 
     func updateLevel(_ value: Float, elapsed: TimeInterval) {
@@ -218,24 +241,54 @@ final class SessionCoordinator {
 
     /// Escape, or any explicit cancel. Bumping the generation is what guarantees
     /// a result already in flight is never inserted.
-    func cancel() async {
+    func cancel(stoppingModel: Bool = true) async {
         generation += 1
-        let mine = generation
         activeGeneration = nil
         releaseTarget()
         // Taken now, so nothing recorded later can be mistaken for it.
         let audio = ownedAudio
         ownedAudio = nil
         level = 0
-        await recorder.cancel()
+        // Straight away, so a dictation begun while the microphone is still
+        // closing is accepted. It waits its turn for the recorder.
+        phase = .idle
+        // A start in progress closes the microphone itself once it returns.
+        if !isStartingRecorder { try? await onRecorder { [self] in await recorder.cancel() } }
         // Stop the model too, not just the microphone. Without this the runtime
         // keeps working on a session nobody will ever see.
-        await runtime.cancel()
+        if stoppingModel { await runtime.cancel() }
         // A cancel after `stop()` has already produced a file must remove it;
         // the recorder no longer knows about it by then.
         if let audio { discarder.discard(fileNamed: audio.fileName) }
-        // A second cancel is still running, and will finish the job.
-        guard generation == mine else { return }
+    }
+
+    /// A press too short to be speech. It drops the recording it opened itself;
+    /// during a session started some other way it is the user saying stop.
+    func endShortTap() async {
+        guard isRecording else { return }
+        // Nothing has reached the model yet, and other text work may be using it.
+        if startedByPress { await cancel(stoppingModel: false) } else { await finish() }
+    }
+
+    /// Whisplet is quitting, so the transcript will never arrive. Saves what was
+    /// said as an entry History can transcribe again.
+    func saveForQuit() async {
+        guard phase.isBusy else { return }
+        if isRecording, let mine = activeGeneration {
+            phase = .transcribing
+            _ = try? await stopRecorder(for: mine)
+        } else {
+            await recorderCalls?.value
+        }
+        // A retry of a saved entry owns nothing: History already has it.
+        guard let audio = ownedAudio else { return }
+        generation += 1
+        activeGeneration = nil
+        var record = draft ?? newRecord(for: audio)
+        record.reviewWarnings = (record.reviewWarnings ?? []) + [Self.quitWarning]
+        settleAudio(on: &record, keep: sessionSettings.keepAudio)
+        if !record.rawText.isEmpty || record.audioFile != nil { onFinished?(record) }
+        releaseTarget()
         phase = .idle
     }
 
@@ -258,9 +311,9 @@ final class SessionCoordinator {
         phase = .transcribing
         let audio: RecordedAudio
         do {
-            audio = try await recorder.stop()
+            audio = try await stopRecorder(for: mine)
         } catch {
-            guard activeGeneration == mine else { return }
+            guard isCurrent(mine) else { return }
             activeGeneration = nil
             fail(headline: "The recording did not finish",
                  detail: "\(error.localizedDescription) Nothing was captured, so there is nothing to transcribe.",
@@ -268,21 +321,24 @@ final class SessionCoordinator {
                  actions: [.dismiss])
             return
         }
-        guard activeGeneration == mine else {
-            discarder.discard(fileNamed: audio.fileName)
-            return
-        }
-        // From here the session owns the file. Every exit below either saves a
-        // record that references it or deletes it.
-        ownedAudio = audio
+        guard isCurrent(mine) else { return }
         await process(audio, generation: mine)
+    }
+
+    /// Stops the microphone. From then on the session owns the file, and every
+    /// exit either saves a record that references it or deletes it.
+    private func stopRecorder(for mine: Int) async throws -> RecordedAudio {
+        try await onRecorder { [self] in
+            let audio = try await recorder.stop()
+            if isCurrent(mine) { ownedAudio = audio } else { discarder.discard(fileNamed: audio.fileName) }
+            return audio
+        }
     }
 
     // MARK: - The pipeline
 
-    private func process(_ audio: RecordedAudio, generation mine: Int) async {
-        let config = sessionSettings
-        var record = DictationRecord(
+    private func newRecord(for audio: RecordedAudio) -> DictationRecord {
+        DictationRecord(
             startedAt: startedAt ?? clock(),
             duration: audio.duration,
             rawText: "",
@@ -294,8 +350,14 @@ final class SessionCoordinator {
             outcome: .heldForRecovery,
             // The reference is set now and only cleared once the file is really
             // deleted, so a recording can never be stranded without a pointer.
-            audioFile: audio.fileName
+            audioFile: audio.fileName,
+            reviewWarnings: audio.endedEarly.map { ["\(Self.earlyWarning) \($0)"] }
         )
+    }
+
+    private func process(_ audio: RecordedAudio, generation mine: Int) async {
+        let config = sessionSettings
+        var record = newRecord(for: audio)
 
         // 1. Transcribe.
         let transcription: TranscriptionResult
@@ -328,7 +390,7 @@ final class SessionCoordinator {
         note(load: transcription.loadSeconds, warm: transcription.wasWarm, on: &record)
 
         record.recoveredPassages = transcription.recoveredPassages.isEmpty ? nil : transcription.recoveredPassages
-        record.reviewWarnings = transcription.warnings.isEmpty ? nil : transcription.warnings
+        if !transcription.warnings.isEmpty { record.reviewWarnings = (record.reviewWarnings ?? []) + transcription.warnings }
         record.dictionaryHitsApplied = transcription.dictionaryHits
         record.cleanedText = transcription.vocabularyText
         // Coverage and optional vocabulary warnings are advisory for live
@@ -342,8 +404,9 @@ final class SessionCoordinator {
             releaseTarget()
             activeGeneration = nil
             phase = .needsAttention(Recovery(headline: "Review this transcript",
-                detail: transcription.warnings.joined(separator: " "), text: record.bestText,
-                rawAlternative: nil, recordID: record.id, actions: [.retryTranscribe, .copy, .dismiss]))
+                detail: (record.reviewWarnings ?? []).joined(separator: " "), text: record.bestText,
+                rawAlternative: nil, recordID: record.id,
+                actions: record.audioFile == nil ? [.copy, .dismiss] : [.retryTranscribe, .copy, .dismiss]))
             return
         }
 
@@ -352,6 +415,7 @@ final class SessionCoordinator {
         let processed = config.postProcessor.run(on: transcription.vocabularyText ?? transcription.text)
         var text = processed.text
         if text != transcription.text { record.cleanedText = text }
+        draft = record
 
         // 3. Cleanup, if the user wants it. When it fails, the transcript goes
         //    to the editor through the same checks, and the result says so.
@@ -386,6 +450,7 @@ final class SessionCoordinator {
         }
 
         record.timings.totalSeconds = total(record)
+        draft = record
         guard isCurrent(mine) else {
             discardOwnedAudio(audio)
             return
@@ -399,7 +464,11 @@ final class SessionCoordinator {
             onFinished?(record)
             releaseTarget()
             activeGeneration = nil
-            phase = .idle
+            if let early = audio.endedEarly {
+                report(headline: Self.earlyWarning, detail: "\(early) No words were heard before that.")
+            } else {
+                phase = .idle
+            }
             return
         }
 
@@ -424,7 +493,8 @@ final class SessionCoordinator {
             record.insertedText = text
             record.outcome = .pastePosted
             onFinished?(record)
-            phase = .delivered(message: cleanupProblem == nil ? outcome.message : "\(outcome.message) \(Self.cleanupWarning)")
+            phase = .delivered(message: [outcome.message, audio.endedEarly.map { _ in Self.earlyWarning },
+                                         cleanupProblem.map { _ in Self.cleanupWarning }].compactMap { $0 }.joined(separator: " "))
         } else if outcome == .cancelled {
             return
         } else {
@@ -435,7 +505,7 @@ final class SessionCoordinator {
             if cleanupProblem != nil { actions.insert(.retryCleanup, at: 1) }
             phase = .needsAttention(Recovery(
                 headline: "Transcription ready",
-                detail: [outcome.message, cleanupProblem].compactMap { $0 }.joined(separator: " "),
+                detail: [outcome.message, audio.endedEarly.map { "\(Self.earlyWarning) \($0)" }, cleanupProblem].compactMap { $0 }.joined(separator: " "),
                 text: text,
                 rawAlternative: record.cleanedText == nil ? nil : transcription.text,
                 recordID: record.id,
@@ -464,6 +534,8 @@ final class SessionCoordinator {
     }
 
     private static let cleanupWarning = "Cleanup did not run."
+    private static let earlyWarning = "The recording ended early."
+    private static let quitWarning = "Whisplet quit before this dictation was finished."
 
     /// Also stops the lookup, so an ended session does not keep asking the app.
     private func endTargetSearch() {
@@ -493,16 +565,21 @@ final class SessionCoordinator {
         let message = (error as? RuntimeError)?.errorDescription ?? error.localizedDescription
         let advice = (error as? RuntimeError)?.recoverySuggestion
         fail(headline: headline,
-             detail: [message, advice].compactMap { $0 }.joined(separator: " "),
+             detail: ((record.reviewWarnings ?? []) + [message, advice].compactMap { $0 }).joined(separator: " "),
              text: text,
-             actions: actions)
+             // Without a recording there is nothing to transcribe again.
+             actions: actions.filter { $0 != .retryTranscribe || record.audioFile != nil },
+             recordID: record.audioFile == nil ? nil : record.id,
+             isTranscriptionFailure: true)
     }
 
-    private func fail(headline: String, detail: String, text: String, actions: [Recovery.Action]) {
+    private func fail(headline: String, detail: String, text: String, actions: [Recovery.Action],
+                      recordID: UUID? = nil, isTranscriptionFailure: Bool = false) {
         activeGeneration = nil
         releaseTarget()
         phase = .needsAttention(Recovery(headline: headline, detail: detail, text: text,
-                                         rawAlternative: nil, recordID: nil, actions: actions))
+                                         rawAlternative: nil, recordID: recordID, actions: actions,
+                                         isTranscriptionFailure: isTranscriptionFailure))
     }
 
     private func isCurrent(_ mine: Int) -> Bool { activeGeneration == mine }
@@ -538,16 +615,22 @@ final class SessionCoordinator {
 
     // MARK: - Recovery actions that really run again
 
-    /// Re-runs cleanup on a record's raw transcript and saves the result.
+    /// Re-runs cleanup on a held transcript and saves the result. It starts from
+    /// the held text, which already has the Dictionary and snippets applied.
     func retryCleanup(for record: DictationRecord) async {
         guard case .needsAttention(let recovery) = phase else { return }
+        generation += 1
+        let mine = generation
+        activeGeneration = mine
+        defer { if activeGeneration == mine { activeGeneration = nil } }
         phase = .cleaning
         do {
-            let cleaned = try await runtime.cleanUp(record.rawText,
+            let cleaned = try await runtime.cleanUp(record.bestText,
                                                     controls: sessionSettings.controlsForCategory(sessionCategory),
                                                     category: sessionCategory)
+            guard isCurrent(mine) else { return }
             var updated = record
-            updated.cleanedText = cleaned.text.isEmpty ? nil : cleaned.text
+            if !cleaned.text.isEmpty { updated.cleanedText = cleaned.text }
             updated.models.cleanup = cleaned.modelName
             updated.timings.cleanupSeconds = cleaned.seconds
             updated.reviewWarnings?.removeAll { $0.hasPrefix(Self.cleanupWarning) }
@@ -560,6 +643,7 @@ final class SessionCoordinator {
                 recordID: record.id,
                 actions: [.copy, .retryInsert, .dismiss]))
         } catch {
+            guard isCurrent(mine) else { return }
             let message = (error as? RuntimeError)?.errorDescription ?? error.localizedDescription
             phase = .needsAttention(Recovery(
                 headline: "Cleanup did not run",
@@ -701,12 +785,15 @@ struct RecordedAudio: Equatable {
     var fileName: String
     var duration: TimeInterval
     var sampleRate: Double = 16_000
+    /// Why the capture stopped on its own, when it did. What was said before
+    /// that is all here.
+    var endedEarly: String?
 }
 
 protocol AudioRecording: AnyObject {
     func start(deviceID: String?) async throws
-    /// Stops and returns what was captured. Throws if the capture failed, so a
-    /// half-written file is never presented as a recording.
+    /// Stops and returns what was captured, saying so when the capture ended
+    /// early. Throws only if nothing was captured.
     func stop() async throws -> RecordedAudio
     /// Stops and discards. Nothing is left on disk.
     func cancel() async

@@ -9,8 +9,8 @@ struct ShortcutEngine {
         case start
         case finish
         case cancel
-        /// A press too short to be speech. Ignored so a stray tap does not
-        /// record a fraction of a second.
+        /// A press too short to be speech. The recording it opened has to be
+        /// dropped, or a stray tap would leave the microphone on.
         case ignoredShortTap
         case none
     }
@@ -56,12 +56,8 @@ struct ShortcutEngine {
             guard !isDown else { return .none }
             isDown = true
             downAt = at
-            // Hands-free toggles on press; a running session ends here.
-            if mode == .handsFree {
-                if isRecording { isRecording = false; return .finish }
-                isRecording = true
-                return .start
-            }
+            // A session that outlived the last press, in either mode, ends here.
+            if isRecording { isRecording = false; return .finish }
             isRecording = true
             return .start
 

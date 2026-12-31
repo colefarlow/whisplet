@@ -225,13 +225,14 @@ actor LlamaServer {
         // Drain both pipes continuously. A child that fills a pipe nobody reads
         // blocks forever, and llama-server is chatty at startup.
         let tail = logTail
-        out.fileHandleForReading.readabilityHandler = { handle in
-            let data = handle.availableData
-            if !data.isEmpty { tail.append(String(decoding: data, as: UTF8.self)) }
-        }
-        err.fileHandleForReading.readabilityHandler = { handle in
-            let data = handle.availableData
-            if !data.isEmpty { tail.append(String(decoding: data, as: UTF8.self)) }
+        for pipe in [out, err] {
+            pipe.fileHandleForReading.readabilityHandler = { handle in
+                let data = handle.availableData
+                // Empty means end of file: the child is gone. A handler left in
+                // place is called again at once, forever.
+                if data.isEmpty { handle.readabilityHandler = nil; return }
+                tail.append(String(decoding: data, as: UTF8.self))
+            }
         }
 
         do {
@@ -281,9 +282,9 @@ actor LlamaServer {
         startInFlight = nil
         client?.invalidate()
         client = nil
-        registry?.clear(role: role)
 
         guard let task = process else {
+            registry?.clear(role: role)
             port = nil
             verifiedPort = nil
             pendingLoadMs = nil
@@ -296,16 +297,20 @@ actor LlamaServer {
         if task.isRunning {
             task.terminate()  // SIGTERM
             var waited = 0
-            while task.isRunning, waited < 100 {
+            while task.isRunning, waited < 10 {
                 try? await Task.sleep(for: .milliseconds(100))
                 waited += 1
             }
             if task.isRunning {
-                // Still ours, still alive after 10s. `Process.processIdentifier`
+                // Still ours, still alive after 1s. It holds nothing worth saving,
+                // and quitting has about 3s in all. `Process.processIdentifier`
                 // is the PID of the child we launched, nothing else.
                 kill(task.processIdentifier, SIGKILL)
             }
         }
+        // An overlapping stop finished first, and a new child may be in place.
+        guard process === task else { return }
+        registry?.clear(role: role)
 
         try? stdoutPipe?.fileHandleForReading.close()
         try? stderrPipe?.fileHandleForReading.close()

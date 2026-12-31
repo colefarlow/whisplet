@@ -31,6 +31,8 @@ struct Brand: View {
         HStack(spacing: 8) { WhispletMark(size: 28); Text("Whisplet").font(.custom("AvenirNext-Medium", size: 20, relativeTo: .headline)) }.foregroundStyle(WhispletTheme.ink)
     }
 }
+/// A form section title or row value. The system's own gray is too faint in light mode.
+func formNote(_ text: String) -> Text { Text(text).foregroundStyle(WhispletTheme.muted) }
 struct PageHeading: View {
     var title: String
     var subtitle: String?

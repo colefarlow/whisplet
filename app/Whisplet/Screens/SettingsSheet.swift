@@ -130,6 +130,7 @@ struct ChoiceRow<Choice: Hashable>: View {
                             .fill(selection == option.0 ? W.inv : W.sunk))
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(selection == option.0 ? .isSelected : [])
             }
         }
     }
@@ -178,7 +179,7 @@ private struct GeneralSettings: View {
                        ? "Which input Whisplet records from."
                        : "Whisplet does not have microphone access yet.") {
                 if state.hasMicrophoneAccess {
-                    Picker("", selection: Binding(
+                    Picker("Microphone", selection: Binding(
                         get: { preferences.microphoneID ?? "" },
                         set: { preferences.microphoneID = $0.isEmpty ? nil : $0 })) {
                         Text("System default").tag("")
@@ -310,7 +311,7 @@ private struct ShortcutSettings: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("The dictation key needs Accessibility access")
                             .wUI(14, .semibold).foregroundStyle(W.ink)
-                        Text("Until that is granted, Whisplet cannot see the key press. You can still start a dictation from the Dictate screen or the menu bar.")
+                        Text("Until that is granted, Whisplet cannot see the key press or type into other apps.")
                             .wUI(13).foregroundStyle(W.slate)
                             .fixedSize(horizontal: false, vertical: true)
                         Button("Open Accessibility settings…") { state.requestAccessibilityAccess() }
@@ -338,7 +339,7 @@ private struct ModelSettings: View {
                            detail: model?.state.isInstalled == true
                            ? model!.name
                            : "Not installed.") {
-                    Button("Manage…") { state.show(.models); state.closeSettings() }
+                    Button("Manage…") { state.show(.models) }
                         .buttonStyle(TertiaryButtonStyle())
                 }
                 if index < RuntimeModel.Role.allCases.count - 1 { RowDivider() }
@@ -381,6 +382,8 @@ private struct DictationSettings: View {
 
 private struct PrivacySettings: View {
     @Environment(AppState.self) private var state
+    /// A shorter time waiting for the user's yes. Nothing changes until then.
+    @State private var shorter: (time: AudioRetention, warning: String)?
 
     var body: some View {
         @Bindable var preferences = state.preferences
@@ -389,8 +392,13 @@ private struct PrivacySettings: View {
             SettingsCard {
                 SettingRow(title: "Keep audio for",
                            detail: "How long Whisplet keeps the recordings. Your transcripts are never affected by this and stay until you delete them.") {
-                    ChoiceRow(options: AudioRetention.allCases.map { ($0, $0.title) },
-                              selection: $preferences.audioRetention)
+                    Picker("Keep audio for", selection: Binding(
+                        get: { shorter?.time ?? preferences.audioRetention },
+                        set: { choose($0) })) {
+                        ForEach(AudioRetention.allCases) { Text($0.title).tag($0) }
+                    }
+                    .labelsHidden()
+                    .frame(width: 220)
                 }
                 RowDivider()
                 SettingRow(title: "Transcripts",
@@ -406,12 +414,25 @@ private struct PrivacySettings: View {
                     MonoChip(text: "Local only")
                 }
             }
-            Text("Changing the retention setting applies at the next sweep, which runs at launch and hourly. Expired audio is removed from Whisplet's own folder only.")
+            Text("A new time applies right away, once you confirm a shorter one. After that, Whisplet deletes expired dictation recordings when it opens and once an hour. Meeting recordings are not affected.")
                 .wUI(13).foregroundStyle(W.smoke)
                 .fixedSize(horizontal: false, vertical: true)
             Button("Apply retention now") { state.runRetentionSweep() }
                 .buttonStyle(SecondaryButtonStyle())
         }
         .onChange(of: preferences.audioRetention) { _, _ in state.runRetentionSweep() }
+        .alert("Keep audio for less time?", isPresented: Binding(get: { shorter != nil }, set: { if !$0 { shorter = nil } }),
+               presenting: shorter) { choice in
+            Button("Cancel", role: .cancel) {}
+            Button("Use shorter time", role: .destructive) { preferences.audioRetention = choice.time }
+        } message: { Text($0.warning) }
+    }
+
+    private func choose(_ time: AudioRetention) {
+        if let warning = RetentionSweeper.warning(from: state.preferences.audioRetention, to: time, records: state.store.history) {
+            shorter = (time, warning)
+        } else {
+            state.preferences.audioRetention = time
+        }
     }
 }

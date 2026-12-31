@@ -2,24 +2,6 @@ import AppKit
 import Observation
 import SwiftUI
 
-enum SettingsSection: String, CaseIterable, Identifiable {
-    case general = "General", system = "System", shortcuts = "Shortcuts"
-    case models = "Models", dictation = "Dictation", privacy = "Privacy"
-
-    var id: String { rawValue }
-
-    var symbol: String {
-        switch self {
-        case .general: return "slider.horizontal.3"
-        case .system: return "laptopcomputer"
-        case .shortcuts: return "keyboard"
-        case .models: return "memorychip"
-        case .dictation: return "waveform"
-        case .privacy: return "shield"
-        }
-    }
-}
-
 struct ModelWork: Equatable {
     var title: String
     var detail = ""
@@ -33,9 +15,10 @@ struct ModelWork: Equatable {
 @MainActor
 @Observable
 final class AppState {
-    var screen: Screen = .dictate
-    var settingsOpen = false
-    var settingsSection: SettingsSection = .general
+    private var navigation = AppNavigation()
+    var screen: Screen { get { navigation.screen } set { navigation.screen = newValue } }
+    var settingsOpen: Bool { get { navigation.settingsOpen } set { navigation.settingsOpen = newValue } }
+    var settingsSection: SettingsSection { get { navigation.settingsSection } set { navigation.settingsSection = newValue } }
     /// Text handed to the Transforms screen by whoever sent the user there —
     /// a history row, or the scratchpad. The source is always carried; the
     /// screen never has to go looking for it.
@@ -46,7 +29,8 @@ final class AppState {
     var meetingSetupRequested = false
 
     let meetings = MeetingController(recorder: MeetingRecorder(), speakerModelURL: MeetingSpeakerModel.modelURL,
-                                     speakerModelReady: MeetingSpeakerModel.isInstalled, installModel: MeetingSpeakerModel.install)
+                                     speakerModelReady: MeetingSpeakerModel.isInstalled, installModel: MeetingSpeakerModel.install,
+                                     alerts: MeetingAlerts())
     let pronunciation: PronunciationEnrollment
     let preferences: Preferences
     let store: Store
@@ -170,12 +154,16 @@ final class AppState {
             }
         }
         recorder.onLevel = { [weak self] level in self?.publish(level: level) }
-        recorder.onFailure = { [weak self] message in
-            Task { @MainActor in await self?.recordingFailed(message) }
+        recorder.onFailure = { [weak self] _ in
+            Task { @MainActor in await self?.recordingFailed() }
         }
         let hud = HUDController(coordinator: coordinator)
         self.hud = hud
-        hud.onShowRecovery = { [weak self] in self?.showMainWindow() }
+        // The problem card lives on Home, so go there before showing the window.
+        hud.onShowRecovery = { [weak self] in
+            self?.show(.dictate)
+            self?.showMainWindow()
+        }
         hud.onCopyText = { text in SystemPasteboard().writePlainText(text) }
         hud.onDismiss = { [weak self] in self?.hudDismissal.cancel() }
         hud.onHoverChanged = { [weak self] hovered in self?.hudDismissal.setHovered(hovered) }
@@ -188,6 +176,7 @@ final class AppState {
             // history keeps landing on Home.
             if !hasSpeechModel, store.history.isEmpty, meetings.store.meetings.isEmpty, screen == .dictate { screen = .models }
         }
+        store.recoverRecordings(retention: preferences.audioRetention)
         runRetentionSweep()
         scheduleRetentionSweep()
         observeActivation()
@@ -233,18 +222,9 @@ final class AppState {
 
     // MARK: - Navigation
 
-    func show(_ screen: Screen) {
-        settingsOpen = false
-        self.screen = screen
-    }
-
-    func openSettings() { settingsOpen = true }
-
-    /// The design specifies that closing Settings returns to Dictate.
-    func closeSettings() {
-        settingsOpen = false
-        screen = .dictate
-    }
+    func show(_ screen: Screen) { navigation.show(screen) }
+    func openSettings(at section: SettingsSection? = nil) { navigation.openSettings(at: section) }
+    func closeSettings() { navigation.closeSettings() }
 
     // MARK: - Wiring
 
@@ -318,7 +298,7 @@ final class AppState {
     /// was still frontmost. Starts from Whisplet's own window or menu bar pass
     /// nil, because by then the frontmost app is Whisplet and pasting there
     /// would be useless — that text is held for deliberate delivery instead.
-    func startDictation(externalTarget: InsertionTarget? = nil, search: TargetSearch? = nil) async {
+    func startDictation(externalTarget: InsertionTarget? = nil, search: TargetSearch? = nil, byPress: Bool = false) async {
         guard !isManagingModels, !meetings.busy, !pronunciation.busy else {
             if let externalTarget { targets.release(externalTarget.token) }
             shortcuts.sessionEndedExternally(); return
@@ -327,20 +307,29 @@ final class AppState {
         // interface and must never be what authorises recording.
         guard AudioPermissions.microphoneStatus == .authorized else {
             permissions.refresh()
+            if let externalTarget { targets.release(externalTarget.token) }
+            shortcuts.sessionEndedExternally()
             return
         }
         levelTimerStart = Date()
         lastSound = nil
-        await coordinator.begin(target: externalTarget, search: search)
-        if preferences.showHUD { hud?.show() }
+        await coordinator.begin(target: externalTarget, search: search, byPress: byPress)
+        // The microphone did not open, so the next press must start, not stop.
+        if case .needsAttention = coordinator.phase { shortcuts.sessionEndedExternally() }
     }
 
     /// Started by the global shortcut, which fires while the user's editor is
     /// still frontmost, so the target is real. An app that will not name its
     /// editor is searched while recording, so the first words are never lost.
     func startDictationFromShortcut() async {
+        guard !coordinator.phase.isBusy else {
+            // Recording already, from a double tap's first press or a button:
+            // carry on. Otherwise nothing started, so the press is forgotten.
+            if !coordinator.isRecording { shortcuts.sessionEndedExternally() }
+            return
+        }
         let captured = targets.captureNow()
-        await startDictation(externalTarget: captured.target, search: captured.search)
+        await startDictation(externalTarget: captured.target, search: captured.search, byPress: true)
     }
 
     func finishDictation() async {
@@ -357,18 +346,16 @@ final class AppState {
     func cancelDictation() async {
         levelTimerStart = nil
         lastSound = nil
-        await coordinator.cancel()
+        // First, because the key may be down again before the cancel returns.
         shortcuts.sessionEndedExternally()
-        hud?.hide()
+        await coordinator.cancel()
     }
 
-    /// The capture died mid-recording. Stop cleanly and say so.
-    private func recordingFailed(_ message: String) async {
+    /// The capture died mid-recording. Transcribe what it caught; the recorder
+    /// hands over the reason, and the result says it ended early.
+    private func recordingFailed() async {
         guard coordinator.isRecording else { return }
-        await coordinator.cancel()
-        shortcuts.sessionEndedExternally()
-        coordinator.report(headline: "The recording stopped",
-                           detail: "\(message) Nothing was captured, so there is nothing to transcribe.")
+        await finishDictation()
     }
 
     /// Results dismiss a few seconds after processing or leaving a hovered
@@ -424,7 +411,8 @@ final class AppState {
                     // a button and the menu bar included.
                     if self.coordinator.phase.isBusy { await self.cancelDictation() }
                     else if self.delivery.state.isWaiting { self.delivery.cancel() }
-                case .ignoredShortTap, .none: break
+                case .ignoredShortTap: await self.coordinator.endShortTap()
+                case .none: break
                 }
             }
         }
@@ -441,11 +429,16 @@ final class AppState {
 
     // MARK: - Permissions, always user-initiated
 
-    /// Shows the system microphone prompt, then publishes the answer. Waiting
-    /// for the request to finish before re-reading is what makes the setup
-    /// button disappear the moment the user clicks Allow.
+    /// Shows the system microphone prompt, or the Mac's microphone privacy page
+    /// once it has been refused, then publishes the answer. Waiting for the
+    /// request to finish before re-reading is what makes the setup button
+    /// disappear the moment the user clicks Allow.
     func requestMicrophoneAccess() async {
-        _ = await AudioPermissions.requestMicrophone()
+        switch permissions.refresh().microphoneRequest {
+        case .prompt: _ = await AudioPermissions.requestMicrophone()
+        case .openSystemSettings: AudioPermissions.openMicrophoneSettings()
+        case .alreadyAllowed: break
+        }
         permissions.refresh()
         refreshDevices()
     }
@@ -626,7 +619,8 @@ final class AppState {
     // MARK: - Recovery actions
 
     func perform(_ action: Recovery.Action, on recovery: Recovery) async {
-        guard !meetings.busy, !pronunciation.busy else { return }
+        // Settings can be opened at any time, a meeting included.
+        guard action == .openSettings || (!meetings.busy && !pronunciation.busy) else { return }
         if isManagingModels, action == .retryCleanup || action == .retryTranscribe { return }
         switch action {
         case .retryCleanup:
@@ -654,8 +648,7 @@ final class AppState {
             pasteboard.writePlainText(recovery.text)
             coordinator.dismissAttention()
         case .openSettings:
-            openSettings()
-            settingsSection = .models
+            openSettings(at: recovery.settingsSection)
         case .dismiss:
             coordinator.dismissAttention()
         }
@@ -687,15 +680,24 @@ final class AppState {
     /// Dock, and the user's text is flushed before anything slow is attempted.
     func shutdown() async -> ShutdownSequence.Result {
         modelTask?.cancel()
-        await pronunciation.cancel()
         retentionTimer?.invalidate()
         hudDismissal.cancel()
         shortcuts.stop()
+        // What is already here goes to disk first. Then the dictation under way,
+        // within the same limit, so a stuck microphone cannot block quitting.
+        _ = await ShutdownSequence(flush: { [store] in store.flush() },
+                                   stopRuntime: { [coordinator] in await coordinator.saveForQuit() }).run()
         if let observer = activationObserver { NotificationCenter.default.removeObserver(observer) }
         if let observer = workspaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         return await ShutdownSequence(
             flush: { [store, meetings] in store.flush(); meetings.saveCurrent() },
-            stopRuntime: { [runtime, meetings] in await meetings.shutdown(); await runtime.shutdown() }
+            stopRuntime: { [runtime, meetings, pronunciation] in
+                // Together, so a slow recording stop cannot use up the helpers' time.
+                async let helpers: Void = runtime.shutdown()
+                await pronunciation.cancel()
+                await meetings.shutdown()
+                await helpers
+            }
         ).run()
     }
 }

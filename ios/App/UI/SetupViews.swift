@@ -94,7 +94,7 @@ struct OnboardingView: View {
             if model.modelsReady {
                 PrimaryButton(title: "Continue") { step = 4 }.disabled(ModelDownloadPanel.installing).opacity(ModelDownloadPanel.installing ? 0.45 : 1)
             }
-            Label("Nothing downloads until you tap. Your recordings are never uploaded.", systemImage: "wifi").font(.footnote).foregroundStyle(WhispletTheme.muted)
+            Label("Whisplet’s models download only when you tap. iOS may download Apple’s speech model once for the keyboard. Your recordings are never uploaded.", systemImage: "wifi").font(.footnote).foregroundStyle(WhispletTheme.muted)
         }
     }
     private func tryStep(_ compact: Bool) -> some View {
@@ -364,30 +364,31 @@ struct ModelsView: View {
 struct SettingsView: View {
     @Bindable var model: AppModel
     @State private var confirmErase = false
+    @State private var discarding: RecoveryRecording?
     @AppStorage(InlineReadiness.key, store: InlineReadiness.store) private var inlineReady = false
     var body: some View {
         Form {
-            Section("Keyboard") {
-                Button { openWhispletSettings() } label: { LabeledContent("Whisplet keyboard", value: "Manage ↗") }
+            Section(header: formNote("Keyboard")) {
+                Button { openWhispletSettings() } label: { LabeledContent("Whisplet keyboard") { formNote("Manage ↗") } }
                 Text("Add Whisplet in Settings → General → Keyboard → Keyboards. Enable Full Access for text exchange with the app.").font(.footnote).foregroundStyle(WhispletTheme.muted)
                 if #available(iOS 26, *) {
-                    LabeledContent("Dictate in the keyboard", value: inlineReady ? "Ready" : "Not ready")
+                    LabeledContent("Dictate in the keyboard") { formNote(inlineReady ? "Ready" : "Not ready") }
                     Text("Dictating in the keyboard uses Apple’s on-device speech model with your dictionary and snippets. It skips cleanup and is not saved in History. Until it is ready, the keyboard uses the Whisplet app.").font(.footnote).foregroundStyle(WhispletTheme.muted)
                 }
                 Toggle("Haptics", isOn: $model.haptics).tint(.green)
             }
-            Section("Dictation") {
+            Section(header: formNote("Dictation")) {
                 Toggle("Clean up by default", isOn: $model.cleanup).tint(.green)
                 if !model.cleanupReady { Text("Without a cleanup model, dictation returns the recognizer’s text.").font(.footnote).foregroundStyle(WhispletTheme.muted) }
-                Picker("Writing style", selection: $model.style) { ForEach(WritingStyle.allCases) { Text($0.rawValue).tag($0) } }
-                LabeledContent("Language", value: "English")
+                Picker("Writing style", selection: $model.style) { ForEach(WritingStyle.allCases) { Text($0.rawValue).tag($0) } }.tint(WhispletTheme.muted)
+                LabeledContent("Language") { formNote("English") }
                 Button("Microphone settings") { openWhispletSettings() }
             }
-            Section("Models") {
-                NavigationLink { ModelsView(model: model) } label: { LabeledContent("On-device models", value: model.modelsReady ? "Speech ready" : "Setup needed") }
+            Section(header: formNote("Models")) {
+                NavigationLink { ModelsView(model: model) } label: { LabeledContent("On-device models") { formNote(model.modelsReady ? "Speech ready" : "Setup needed") } }
             }
             if !model.recoveries.isEmpty {
-                Section("Unfinished recordings") {
+                Section(header: formNote("Unfinished recordings")) {
                     Text("An interrupted recording stays on this iPhone until you retry it or discard it. Successful dictations keep text only.").font(.footnote)
                     ForEach(model.recoveries) { recording in
                         VStack(alignment: .leading) {
@@ -396,13 +397,13 @@ struct SettingsView: View {
                             HStack {
                                 Button("Retry transcription") { Task { await model.retry(recording) } }.buttonStyle(.borderless)
                                 Spacer()
-                                Button("Discard", role: .destructive) { model.discardRecovery(recording) }.buttonStyle(.borderless)
+                                Button("Discard", role: .destructive) { discarding = recording }.buttonStyle(.borderless)
                             }.disabled(model.phase != .idle)
                         }
                     }
                 }
             }
-            Section("Privacy") {
+            Section(header: formNote("Privacy")) {
                 Text("Recordings are processed on this iPhone. Dictation history, dictionary and snippets are saved locally. Whisplet’s models are downloaded only when you request them. iOS may download Apple’s speech model once for the keyboard.").font(.footnote).foregroundStyle(WhispletTheme.muted)
                 Button("Erase history, dictionary and snippets", role: .destructive) { confirmErase = true }
             }
@@ -414,5 +415,10 @@ struct SettingsView: View {
             .confirmationDialog("Erase your local library?", isPresented: $confirmErase, titleVisibility: .visible) {
                 Button("Erase local library", role: .destructive) { model.eraseLibrary() }
             } message: { Text("This permanently removes dictation history, dictionary words and snippets from this iPhone. Installed models and preferences are kept.") }
+            .confirmationDialog("Discard this recording?", isPresented: Binding(get: { discarding != nil }, set: { if !$0 { discarding = nil } }), titleVisibility: .visible, presenting: discarding) { recording in
+                Button("Discard recording", role: .destructive) { model.discardRecovery(recording) }
+            } message: { _ in Text("This permanently removes what you said from this iPhone.") }
+            // Left open, it would keep the keyboard handoff from appearing.
+            .onChange(of: model.showsKeyboardHandoff) { _, shown in if shown { discarding = nil } }
     }
 }

@@ -40,7 +40,7 @@ struct KeyboardHandoffView: View {
                 .multilineTextAlignment(.center)
             Text(detail)
                 .font(.title3)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(WhispletTheme.muted)
                 .multilineTextAlignment(.center)
             if model.phase == .starting || model.phase == .processing || waiting {
                 ProgressView()
@@ -65,7 +65,7 @@ struct KeyboardHandoffView: View {
                     .buttonStyle(.bordered)
             } else {
                 Button("Cancel") { Task { await model.cancel(); dismiss() } }
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(WhispletTheme.muted)
             }
         }
         .padding(.horizontal, 32)

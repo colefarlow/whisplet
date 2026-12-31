@@ -12,6 +12,7 @@ struct PhoneMeetingsView: View {
     @State private var query = ""
     @State private var searching = false
     @State private var opened: UUID?
+    @State private var deleting: MeetingRecord?
     @State private var beginning = false
     @State private var choosingFile = false
     @State private var asking = false
@@ -92,6 +93,7 @@ struct PhoneMeetingsView: View {
             }
         }
         .sheet(isPresented: $asking) { askSheet }
+        .modifier(PhoneMeetingDeletion(model: model, meetings: meetings, record: $deleting))
         // Left open, it would keep the keyboard handoff from appearing.
         .onChange(of: model.showsKeyboardHandoff) { _, shown in if shown { asking = false } }
         .navigationDestination(isPresented: $showingSettings) { SettingsView(model: model) }
@@ -169,6 +171,10 @@ struct PhoneMeetingsView: View {
                 Text(group.title).meetingHeading().padding(.horizontal, 15).padding(.top, 16).padding(.bottom, 5)
                 ForEach(group.records) { record in
                     Button { opened = record.id } label: { PhoneMeetingRow(record: record) }.buttonStyle(.plain)
+                        .contextMenu {
+                            Button(role: .destructive) { deleting = record } label: { Label("Delete meeting", systemImage: "trash") }
+                                .disabled(!meetings.canDelete(record.id))
+                        }
                 }
             }
         }
@@ -202,6 +208,24 @@ struct PhoneMeetingsView: View {
 
     private func note(_ text: String) -> some View {
         Text(text).font(.subheadline).foregroundStyle(PhoneMeetingInk.slate).padding(.horizontal, 6).padding(.top, 14)
+    }
+}
+
+/// The one confirmation that deletes a meeting, for the library and the meeting's page.
+struct PhoneMeetingDeletion: ViewModifier {
+    let model: AppModel
+    let meetings: MeetingController
+    @Binding var record: MeetingRecord?
+    var deleted: () -> Void = {}
+    func body(content: Content) -> some View {
+        content.confirmationDialog("Delete this meeting?", isPresented: Binding(get: { record != nil }, set: { if !$0 { record = nil } }), titleVisibility: .visible, presenting: record) { item in
+            Button("Delete meeting", role: .destructive) {
+                model.meetingError = nil
+                if meetings.delete(item.id) { deleted() }
+            }
+        } message: { Text("This permanently removes “\($0.shownTitle)” from this iPhone: its recording, transcripts, summary and your thoughts. It can’t be undone.") }
+        // Left open, it would keep the keyboard handoff from appearing.
+        .onChange(of: model.showsKeyboardHandoff) { _, shown in if shown { record = nil } }
     }
 }
 
@@ -351,7 +375,11 @@ struct PhoneMeetingProblem: View {
             VStack(alignment: .leading, spacing: 6) {
                 Label(phoneMeetingMessage(problem), systemImage: "exclamationmark.circle").font(.subheadline).textSelection(.enabled)
                 // Retrying the save is also the controller's way to clear a problem.
-                Button(meetings.store.problem == nil ? "Dismiss" : "Try saving again") { model.meetingError = nil; meetings.retrySave() }
+                Button(meetings.store.saveProblem == nil ? "Dismiss" : "Try saving again") {
+                    // Only a warning that is on screen has been read.
+                    if problem == meetings.store.loadProblem { meetings.store.dismissLoadProblem() }
+                    model.meetingError = nil; meetings.retrySave()
+                }
                     .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
             }.meetingCard()
         }

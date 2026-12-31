@@ -19,6 +19,7 @@ struct InlineDictationState {
     private var field: UUID?
     private var mayInsert = false
     private var heardSound = false
+    private var reachedLimit = false
     private var changedAt = Date.distantPast
 
     var isBusy: Bool { phase.map { !$0.isTerminal } ?? false }
@@ -65,6 +66,7 @@ struct InlineDictationState {
     mutating func finish(explicit: Bool, now: Date) -> Bool {
         guard phase == .recording, heardSound else { return false }
         if !explicit { mayInsert = false }
+        reachedLimit = isFull
         phase = .processing
         changedAt = now
         return true
@@ -83,7 +85,8 @@ struct InlineDictationState {
         processingSeconds = max(0, now.timeIntervalSince(changedAt))
         wordCount = result.split(whereSeparator: \.isWhitespace).count
         phase = .ready
-        message = "Check that this is the field you want, then tap Insert."
+        message = (reachedLimit ? "Dictation stopped at the two-minute limit. Your words are ready here. " : "")
+            + "Check that this is the field you want, then tap Insert."
         changedAt = now
     }
 

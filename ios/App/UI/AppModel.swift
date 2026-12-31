@@ -130,7 +130,7 @@ final class AppModel {
     init(runtime: any WhispletRuntimeService, defaults: UserDefaults = .standard, meetings: MeetingController? = nil) {
         self.runtime = runtime
         self.meetings = meetings ?? MeetingController(recorder: PhoneMeetingRecorder(), speakerModelURL: PhoneSpeakerModel.modelURL,
-                                                      speakerModelReady: PhoneSpeakerModel.ready, installModel: PhoneSpeakerModel.install)
+                                                      speakerModelReady: PhoneSpeakerModel.ready, installModel: PhoneSpeakerModel.install, alerts: MeetingAlerts())
         self.defaults = defaults
         if let data = defaults.data(forKey: "whisplet.ios.library"), let decoded = try? JSONDecoder().decode(Saved.self, from: data) { saved = decoded } else { saved = Saved() }
         refreshRuntime()
@@ -268,16 +268,18 @@ final class AppModel {
             if haptics { UINotificationFeedbackGenerator().notificationOccurred(.success) }
         } catch { if generation == operation { errorMessage = error.localizedDescription; didFail?(error.localizedDescription) } }
     }
-    func cancel() async { didCancel?(); generation = UUID(); runtime.cancelRecording(); refreshSessionStatus(); phase = .idle; recordingStarted = nil }
+    func cancel() async { didCancel?(); generation = UUID(); runtime.cancelRecording(); refreshRuntime(); phase = .idle; recordingStarted = nil }
+    /// Turns the microphone off. Speech already being processed still finishes.
+    func endSession() async { if phase == .processing { interrupt() } else { await cancel() } }
     /// Recording cannot continue. Unlike cancel, keep what was said for Retry.
-    func interrupt() {
+    func interrupt(atLimit: Bool = false) {
         let kept = runtime.interruptRecording()
         refreshSessionStatus()
         // Idle has nothing to lose, and closed audio can still finish transcribing.
         guard phase == .starting || phase == .recording else { return }
         generation = UUID(); phase = .idle; recordingStarted = nil
         refreshRuntime()
-        let message = kept ? "Recording stopped early. What you said is saved in Settings under Unfinished recordings." : "Recording was interrupted. Start again when ready."
+        let message = kept ? "\(atLimit ? "Dictation stopped at the ten-minute limit." : "Recording stopped early.") What you said is saved in Settings under Unfinished recordings." : "Recording was interrupted. Start again when ready."
         errorMessage = message
         didFail?(message)
     }

@@ -24,6 +24,8 @@ final class LlamaClient: @unchecked Sendable {
     let port: Int
     let timeout: Duration
     private let session: URLSession
+    private let lock = NSLock()
+    private var isStopped = false
 
     init(port: Int, timeout: Duration, apiKey: String) {
         self.port = port
@@ -41,15 +43,25 @@ final class LlamaClient: @unchecked Sendable {
         self.session = URLSession(configuration: configuration)
     }
 
+    /// Fail the requests in flight and refuse new ones, so nobody waits out the
+    /// request timeout on a server that is stopping.
+    ///
+    /// The session itself is only invalidated in `deinit`. Creating a request on an
+    /// invalidated session raises, and an operation may still hold this client.
+    func invalidate() {
+        lock.withLock { isStopped = true }
+        session.getAllTasks { $0.forEach { $0.cancel() } }
+    }
+
+    private func checkNotStopped() throws {
+        if lock.withLock({ isStopped }) { throw CancellationError() }
+    }
+
     /// Release the session's delegate queue and thread.
     ///
     /// A `URLSession` that is never invalidated keeps both alive. One per
     /// dictation, several times an hour, all day, is a real leak — so a client
     /// lives as long as the server it talks to and is torn down with it.
-    func invalidate() {
-        session.finishTasksAndInvalidate()
-    }
-
     deinit {
         session.finishTasksAndInvalidate()
     }
@@ -67,7 +79,8 @@ final class LlamaClient: @unchecked Sendable {
         var request = URLRequest(url: url("/health"))
         request.httpMethod = "GET"
         request.timeoutInterval = 3
-        guard let (_, response) = try? await session.data(for: request),
+        guard (try? checkNotStopped()) != nil,
+            let (_, response) = try? await session.data(for: request),
             let http = response as? HTTPURLResponse
         else { return false }
         return http.statusCode == 200
@@ -156,6 +169,7 @@ final class LlamaClient: @unchecked Sendable {
         request.httpMethod = "POST"
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        try checkNotStopped()
         let (data, _) = try await session.data(for: request)
         return data
     }

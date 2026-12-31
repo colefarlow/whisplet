@@ -9,7 +9,7 @@ final class PhoneMeetingRecorder: NSObject, MeetingCapturing, AVAudioRecorderDel
     private(set) static var holdsMicrophone = false
     private var recorder: AVAudioRecorder? { didSet { Self.holdsMicrophone = recorder != nil } }
     private var paused = false
-    private var failure: String?
+    private(set) var failure: String?
     private var measured = 0.0
     private var timer: Timer?
     private var lastTime = 0.0

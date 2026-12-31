@@ -179,18 +179,36 @@ final class Store {
         }
     }
 
-    /// The user has moved or fixed the file and wants Whisplet to try again.
+    /// The user wants Whisplet to try again. After a failed save, memory is the
+    /// newest copy and is simply written. A file that could not be read is read
+    /// once more, and whatever was made meanwhile is added to it.
     func retryStorage(for file: File) {
-        writeBlocked.remove(file)
-        storageAlerts.removeAll { $0.file == file }
-        switch file {
-        case .history: history = value(decode([DictationRecord].self, .history), default: history)
-        case .notes: notes = value(decode([Note].self, .notes), default: notes)
-        case .dictionary: dictionary = value(decode([DictionaryEntry].self, .dictionary), default: dictionary)
-        case .snippets: snippets = value(decode([Snippet].self, .snippets), default: snippets)
-        case .styles: styles = value(decode([StyleProfile].self, .styles), default: styles)
-        case .scratchpad: loadScratchpad()
+        if writeBlocked.remove(file) != nil {
+            storageAlerts.removeAll { $0.file == file && $0.kind == .unreadable }
+            switch file {
+            case .history: history = adding(history, to: file)
+            case .notes: notes = adding(notes, to: file)
+            case .dictionary: dictionary = adding(dictionary, to: file)
+            case .snippets: snippets = adding(snippets, to: file)
+            case .styles:
+                // Only a style the user changed outranks the one in the file.
+                let merged = adding(styles.filter { !StyleProfile.defaults.contains($0) }, to: file)
+                styles = StyleProfile.defaults.map { style in merged.first { $0.id == style.id } ?? style }
+            case .scratchpad:
+                let typed = scratchpad
+                loadScratchpad()
+                if !typed.isEmpty {
+                    scratchpadWithoutSaving(scratchpad.isEmpty ? typed : typed + "\n\n" + scratchpad)
+                }
+            }
         }
+        // Does nothing if the file is still unreadable.
+        write(file)
+    }
+
+    private func adding<T: Codable & Identifiable>(_ mine: [T], to file: File) -> [T] {
+        let ids = Set(mine.map(\.id))
+        return mine + value(decode([T].self, file), default: []).filter { !ids.contains($0.id) }
     }
 
     /// True when this file is frozen because its contents could not be read.
@@ -206,6 +224,32 @@ final class Store {
     func add(_ record: DictationRecord) {
         history.insert(record, at: 0)
         schedule(.history)
+    }
+
+    /// Launch only, before anything can record. A recording no entry points at,
+    /// after a crash or from an older build, gets an entry that can transcribe
+    /// it, or is removed when the user keeps no audio.
+    func recoverRecordings(in directory: URL = AppPaths.audio, retention: AudioRetention, now: Date = Date()) {
+        // Without a readable history every recording would look abandoned.
+        guard !isWriteBlocked(.history) else { return }
+        let known = Set(history.compactMap(\.audioFile))
+        for recording in AudioLibrary.recordings(in: directory) where !known.contains(recording.name) {
+            if retention == .none {
+                // Another copy of Whisplet could still be using a fresh one.
+                guard now.timeIntervalSince(recording.changed) > 600 else { continue }
+                _ = AudioLibrary.delete(fileNamed: recording.name, in: directory)
+                continue
+            }
+            // Nothing readable means nothing to transcribe. Left where it is.
+            guard let seconds = AudioLibrary.duration(ofFileNamed: recording.name, in: directory) else { continue }
+            let record = DictationRecord(
+                startedAt: recording.created, duration: seconds, rawText: "", models: ModelsUsed(),
+                timings: StageTimings(), outcome: .failed, audioFile: recording.name,
+                reviewWarnings: ["Whisplet closed before this was transcribed. Choose Retry transcript to get the words."],
+                recoveredAt: now)
+            history.insert(record, at: history.firstIndex { $0.startedAt < record.startedAt } ?? history.endIndex)
+            schedule(.history)
+        }
     }
 
     func update(_ record: DictationRecord) {

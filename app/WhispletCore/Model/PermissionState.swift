@@ -22,6 +22,18 @@ struct PermissionSnapshot: Equatable {
     /// True once the user has answered the microphone prompt either way, so the
     /// UI can tell "not asked yet" from "asked and refused".
     var microphoneWasAnswered: Bool { microphone != .notDetermined }
+
+    enum MicrophoneRequest: Equatable { case prompt, openSystemSettings, alreadyAllowed }
+
+    /// macOS shows its prompt once. After a refusal, only System Settings can
+    /// change the answer.
+    var microphoneRequest: MicrophoneRequest {
+        switch microphone {
+        case .notDetermined: return .prompt
+        case .denied, .restricted: return .openSystemSettings
+        case .authorized: return .alreadyAllowed
+        }
+    }
 }
 
 /// Reads permission state without ever prompting. Behind a protocol so the

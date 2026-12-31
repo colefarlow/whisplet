@@ -13,8 +13,8 @@ struct NotesScreen: View {
             HStack(alignment: .firstTextBaseline) {
                 PageHeader(title: "Notes")
                 Spacer(minLength: 24)
-                // The note exists only in the editor until Done, so escaping
-                // out of it does not leave an empty note behind.
+                // The note exists only in the editor until it closes, and a
+                // blank one is never kept.
                 Button("+ New note") { editing = Note() }
                     .buttonStyle(PrimaryButtonStyle())
             }
@@ -132,8 +132,28 @@ private struct NoteEditor: View {
     @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
     @State private var draft: Note
+    @State private var saved: Note
+    @State private var confirmingDelete = false
 
-    init(note: Note) { _draft = State(initialValue: note) }
+    init(note: Note) {
+        _draft = State(initialValue: note)
+        _saved = State(initialValue: note)
+    }
+
+    private var isBlank: Bool { (draft.title + draft.body).allSatisfy(\.isWhitespace) }
+    private var isStored: Bool { state.store.notes.contains { $0.id == draft.id } }
+
+    private func save() {
+        guard draft != saved, !isBlank else { return }
+        state.store.updateNote(draft)
+        saved = draft
+    }
+
+    /// Done and Escape both keep the edits. Clearing a saved note is a delete,
+    /// so that asks first.
+    private func close() {
+        if isBlank, isStored { confirmingDelete = true } else { save(); dismiss() }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -141,14 +161,10 @@ private struct NoteEditor: View {
                 Text("Note").wDisplay(30).foregroundStyle(W.ink)
                 Spacer()
                 Button("Delete") {
-                    state.store.deleteNote(draft.id)
-                    dismiss()
+                    if isBlank, !isStored { dismiss() } else { confirmingDelete = true }
                 }
                 .buttonStyle(SecondaryButtonStyle())
-                Button("Done") {
-                    state.store.updateNote(draft)
-                    dismiss()
-                }
+                Button("Done", action: close)
                 .buttonStyle(PrimaryButtonStyle())
                 .keyboardShortcut(.defaultAction)
             }
@@ -175,6 +191,16 @@ private struct NoteEditor: View {
         .padding(28)
         .frame(width: 620, height: 560)
         .background(W.card)
-        .onExitCommand { dismiss() }
+        .onExitCommand(perform: close)
+        // Covers every other way out, such as going to another screen.
+        .onDisappear(perform: save)
+        .alert("Delete this note?", isPresented: $confirmingDelete) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete note", role: .destructive) {
+                saved = draft
+                state.store.deleteNote(draft.id)
+                dismiss()
+            }
+        } message: { Text("This deletes the note from this Mac.") }
     }
 }

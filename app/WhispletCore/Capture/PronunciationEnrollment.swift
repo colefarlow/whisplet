@@ -52,6 +52,7 @@ final class PronunciationEnrollment {
         do {
             let audio = try await recorder.stop()
             defer { discarder.discard(fileNamed: audio.fileName) }
+            if let early = audio.endedEarly { throw RuntimeError.failed(early) }
             let samples = try readSamples(audio.fileURL)
             let frames = await Task.detached { PronunciationFingerprint.extract(samples) }.value
             guard generation == mine else { return }

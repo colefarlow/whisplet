@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 
 /// Owns the audio directory. Every entry point takes a *file name*, never a
@@ -21,6 +22,27 @@ enum AudioLibrary {
     }
 
     static func newFileName(for id: UUID) -> String { "\(id.uuidString).caf" }
+
+    /// Every recording Whisplet made here, known by the name it gives them.
+    static func recordings(in directory: URL) -> [(name: String, created: Date, changed: Date)] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        return names.compactMap { name in
+            let file = name as NSString
+            guard file.pathExtension == "caf", UUID(uuidString: file.deletingPathExtension) != nil,
+                  let url = playableURL(forFileNamed: name, in: directory),
+                  let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+                  let changed = attributes[.modificationDate] as? Date
+            else { return nil }
+            return (name, attributes[.creationDate] as? Date ?? changed, changed)
+        }
+    }
+
+    /// Seconds of sound in a recording. Nil when there is none to read.
+    static func duration(ofFileNamed name: String, in directory: URL) -> TimeInterval? {
+        guard let url = playableURL(forFileNamed: name, in: directory),
+              let file = try? AVAudioFile(forReading: url), file.length > 0 else { return nil }
+        return Double(file.length) / file.processingFormat.sampleRate
+    }
 
     /// The audio directory must be a real directory, not a link to one. A
     /// symlinked Audio folder is the one case where every file name inside it
@@ -107,17 +129,34 @@ struct RetentionSweeper {
         var problems: [String] = []
     }
 
+    /// Records whose audio is past the limit. Age is measured from when the
+    /// recording was made, or found again.
+    static func expired(_ records: [DictationRecord], retention: AudioRetention, now: Date = Date()) -> [DictationRecord] {
+        guard let maximumAge = retention.maximumAge else { return [] }
+        return records.filter { $0.audioFile != nil && now.timeIntervalSince($0.recoveredAt ?? $0.startedAt) >= maximumAge }
+    }
+
+    /// What to ask before moving to a shorter time, or nil when the change
+    /// cannot cost a saved recording.
+    static func warning(from old: AudioRetention, to new: AudioRetention,
+                        records: [DictationRecord], now: Date = Date()) -> String? {
+        guard (new.maximumAge ?? .infinity) < (old.maximumAge ?? .infinity),
+              records.contains(where: { $0.audioFile != nil }) else { return nil }
+        let transcripts = "Your transcripts stay."
+        switch expired(records, retention: new, now: now).count {
+        case 0: return "Nothing is old enough to delete yet. Saved recordings will now be deleted sooner. \(transcripts)"
+        case 1: return "1 saved recording will be deleted from this Mac now. \(transcripts)"
+        case let count: return "\(count) saved recordings will be deleted from this Mac now. \(transcripts)"
+        }
+    }
+
     /// `now` and `directory` are injectable so the boundaries can be tested
     /// without waiting a week.
     func sweep(records: [DictationRecord], retention: AudioRetention, now: Date = Date()) -> Outcome {
         var outcome = Outcome()
-        guard let maximumAge = retention.maximumAge else { return outcome }
 
-        for record in records {
+        for record in Self.expired(records, retention: retention, now: now) {
             guard let name = record.audioFile else { continue }
-            // Age is measured from when the recording was made.
-            guard now.timeIntervalSince(record.startedAt) >= maximumAge else { continue }
-
             switch AudioLibrary.delete(fileNamed: name, in: directory) {
             case .removed:
                 outcome.clearedAudio.append(record.id)

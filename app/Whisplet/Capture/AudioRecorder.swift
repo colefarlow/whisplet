@@ -193,17 +193,14 @@ final class AudioRecorder: AudioRecording {
             capture.file = nil
             capture.converter = nil
             self.capture = nil
-            if let failure = capture.failure {
-                _ = AudioLibrary.delete(fileNamed: capture.name)
-                return .failure(RecorderError.captureFailed(failure))
-            }
             guard capture.frames > 0 else {
                 _ = AudioLibrary.delete(fileNamed: capture.name)
-                return .failure(RecorderError.captureFailed("no audio was captured"))
+                return .failure(RecorderError.captureFailed(capture.failure ?? "no audio was captured"))
             }
             return .success(RecordedAudio(fileURL: capture.url,
                                           fileName: capture.name,
-                                          duration: Double(capture.frames) / Self.targetFormat.sampleRate))
+                                          duration: Double(capture.frames) / Self.targetFormat.sampleRate,
+                                          endedEarly: capture.failure))
         }
         return try result.get()
     }

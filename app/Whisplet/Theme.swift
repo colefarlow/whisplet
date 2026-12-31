@@ -9,8 +9,11 @@ enum W {
     static let sunk = dynamic(light: 0xEBE7DF, dark: 0x352F29)
     static let ink = dynamic(light: 0x1C1A17, dark: 0xF4F1EB)
     static let slate = dynamic(light: 0x4A4845, dark: 0xBBB5AB)
-    static let smoke = dynamic(light: 0x8B8884, dark: 0x918A80)
+    /// Faint text. At least 4.5:1 on canvas, card, mist and sunk.
+    static let smoke = dynamic(light: 0x6A6763, dark: 0xA39C92)
     static let line = dynamic(light: 0xEAE6DE, dark: 0x37312B)
+    /// An "off" switch. At least 3:1 against every surface and its white knob.
+    static let switchOff = dynamic(light: 0x85817A, dark: 0x857D72)
     static let accent = dynamic(light: 0x0759DA, dark: 0x4F8FF7)
     static let accentInk = dynamic(light: 0xFFFFFF, dark: 0x0B1A30)
     static let accentSoft = dynamic(light: 0xE0EAFC, dark: 0x16263F)
